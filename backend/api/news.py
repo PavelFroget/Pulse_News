@@ -1,0 +1,251 @@
+import json
+import urllib.parse
+from datetime import date, datetime, timedelta
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import case, desc, or_
+from sqlalchemy.orm import Session
+
+from backend.app.schemas import AiSummaryResponse, NewsFeedResponse, NewsOut, ShareInfo
+from backend.app.security import get_current_user, get_current_user_optional
+from backend.db.database import get_db
+from backend.db.models import Bookmark, News, Tag, User, ViewHistory, news_tags
+from backend.ml_models.service import generate_summary
+
+router = APIRouter(prefix="/news", tags=["Новости и лента"])
+
+FRONTEND_URL = "http://localhost:5173"
+
+
+def _serialize(item: News, bookmarked_ids: set[int] | None = None) -> NewsOut:
+    out = NewsOut.model_validate(item)
+    out.is_bookmarked = bool(bookmarked_ids and item.id in bookmarked_ids)
+    return out
+
+
+def _bookmarked_ids(db: Session, user: Optional[User]) -> set[int]:
+    if not user:
+        return set()
+    return {row[0] for row in db.query(Bookmark.news_id).filter(Bookmark.user_id == user.id).all()}
+
+
+def _diversify(items: List[News], max_in_row: int = 2) -> List[News]:
+    """Не более N материалов одного источника подряд (правило ленты)."""
+    result: List[News] = []
+    pending = list(items)
+    while pending:
+        placed = False
+        for index, candidate in enumerate(pending):
+            tail = result[-max_in_row:]
+            if len(tail) == max_in_row and all(x.source_id == candidate.source_id for x in tail):
+                continue
+            result.append(candidate)
+            pending.pop(index)
+            placed = True
+            break
+        if not placed:
+            result.append(pending.pop(0))
+    return result
+
+
+@router.get("", response_model=NewsFeedResponse)
+def get_news_feed(
+    page: int = Query(1, ge=1),
+    limit: int = Query(12, ge=1, le=50),
+    query: Optional[str] = None,
+    category_id: Optional[int] = None,
+    tag_id: Optional[int] = None,
+    region_id: Optional[int] = None,
+    language_code: Optional[str] = None,
+    source_id: Optional[int] = None,
+    date_from: Optional[datetime] = None,
+    date_to: Optional[datetime] = None,
+    sort_by: str = Query("recent", pattern="^(recent|popular|recommendations)$"),
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+):
+    q = db.query(News).filter(
+        News.content_status == "active",
+        News.canonical_news_id.is_(None),
+    )
+
+    if current_user and current_user.preferences and current_user.preferences.muted_sources:
+        try:
+            muted = json.loads(current_user.preferences.muted_sources or "[]")
+            if muted:
+                q = q.filter(~News.source_id.in_(muted))
+        except (ValueError, TypeError):
+            pass
+
+    if category_id:
+        q = q.filter(News.category_id == category_id)
+    if tag_id:
+        q = q.filter(News.tags.any(Tag.id == tag_id))
+    if region_id:
+        q = q.filter(News.region_id == region_id)
+    if language_code:
+        q = q.filter(News.language_code == language_code.lower())
+    if source_id:
+        q = q.filter(News.source_id == source_id)
+    if date_from:
+        q = q.filter(News.published_at >= date_from)
+    if date_to:
+        q = q.filter(News.published_at <= date_to)
+    if query and query.strip():
+        pattern = f"%{query.strip()}%"
+        q = q.filter(or_(News.title.ilike(pattern), News.content.ilike(pattern), News.snippet.ilike(pattern)))
+
+    if sort_by == "popular":
+        q = q.order_by(desc(News.views_count), desc(News.published_at))
+    elif sort_by == "recommendations" and current_user and current_user.preferences:
+        try:
+            fav_tags = json.loads(current_user.preferences.favorite_tags or "[]")
+        except (ValueError, TypeError):
+            fav_tags = []
+        if fav_tags:
+            q = q.filter(News.tags.any(Tag.id.in_(fav_tags))).order_by(desc(News.published_at))
+        else:
+            q = q.order_by(desc(News.published_at))
+    else:
+        q = q.order_by(desc(News.published_at))
+
+    total = q.count()
+    items = q.offset((page - 1) * limit).limit(limit).all()
+    items = _diversify(items)
+    bookmarked = _bookmarked_ids(db, current_user)
+    total_pages = (total + limit - 1) // limit if total else 1
+
+    return NewsFeedResponse(
+        items=[_serialize(item, bookmarked) for item in items],
+        total=total,
+        page=page,
+        limit=limit,
+        total_pages=total_pages,
+        next_cursor=page + 1 if page < total_pages else None,
+    )
+
+
+@router.get("/{news_id}", response_model=NewsOut)
+def get_news_detail(
+    news_id: int,
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+):
+    news = db.query(News).filter(News.id == news_id).first()
+    if not news or news.content_status == "deleted":
+        raise HTTPException(status_code=404, detail="Новость не найдена")
+
+    news.views_count = (news.views_count or 0) + 1
+
+    if current_user:
+        recent = (
+            db.query(ViewHistory)
+            .filter(
+                ViewHistory.user_id == current_user.id,
+                ViewHistory.news_id == news.id,
+                ViewHistory.viewed_at >= datetime.utcnow() - timedelta(seconds=30),
+            )
+            .first()
+        )
+        if not recent:
+            db.add(ViewHistory(user_id=current_user.id, news_id=news.id))
+    db.commit()
+    db.refresh(news)
+
+    return _serialize(news, _bookmarked_ids(db, current_user))
+
+
+@router.get("/{news_id}/similar", response_model=List[NewsOut])
+def get_similar_news(news_id: int, limit: int = Query(4, ge=1, le=12), db: Session = Depends(get_db)):
+    news = db.query(News).filter(News.id == news_id).first()
+    if not news:
+        raise HTTPException(status_code=404, detail="Новость не найдена")
+
+    similar: List[News] = []
+    if news.cluster_id:
+        similar = (
+            db.query(News)
+            .filter(
+                News.cluster_id == news.cluster_id,
+                News.id != news.id,
+                News.content_status == "active",
+            )
+            .limit(limit)
+            .all()
+        )
+
+    if len(similar) < limit:
+        exclude_ids = [news.id] + [item.id for item in similar]
+        tag_ids = [tag.id for tag in news.tags]
+        extra_query = db.query(News).filter(
+            News.id.notin_(exclude_ids),
+            News.content_status == "active",
+            News.canonical_news_id.is_(None),
+        )
+        if tag_ids:
+            extra_query = extra_query.filter(News.tags.any(Tag.id.in_(tag_ids)))
+        similar.extend(extra_query.order_by(desc(News.published_at)).limit(limit - len(similar)).all())
+
+    return [_serialize(item) for item in similar]
+
+
+@router.post("/{news_id}/summary", response_model=AiSummaryResponse)
+def get_ai_summary(
+    news_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    news = db.query(News).filter(News.id == news_id).first()
+    if not news:
+        raise HTTPException(status_code=404, detail="Новость не найдена")
+
+    role = current_user.role.name if current_user.role else "user"
+    daily_limit = 50 if role in {"premium", "admin"} else 5
+
+    pref = current_user.preferences
+    if not pref:
+        raise HTTPException(status_code=500, detail="Профиль предпочтений не найден")
+    today = date.today().isoformat()
+    if pref.ai_usage_date != today:
+        pref.ai_usage_date = today
+        pref.ai_usage_count = 0
+    if pref.ai_usage_count >= daily_limit:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Дневная квота ИИ-саммари исчерпана ({daily_limit}/день). Оформите Premium для увеличения лимита.",
+        )
+    pref.ai_usage_count += 1
+    db.commit()
+
+    summary = generate_summary(news.title, news.content or news.snippet or "")
+    return AiSummaryResponse(
+        news_id=news.id,
+        title=news.title,
+        summary=summary["summary"],
+        key_points=summary["key_points"],
+        model_version=summary["model_version"],
+        quota_left=max(0, daily_limit - pref.ai_usage_count),
+    )
+
+
+@router.get("/{news_id}/share", response_model=ShareInfo)
+def get_share_links(news_id: int, base_url: Optional[str] = None, db: Session = Depends(get_db)):
+    news = db.query(News).filter(News.id == news_id).first()
+    if not news:
+        raise HTTPException(status_code=404, detail="Новость не найдена")
+
+    root = (base_url or FRONTEND_URL).rstrip("/")
+    article_url = f"{root}/news/{news.id}"
+    encoded_url = urllib.parse.quote(article_url)
+    encoded_title = urllib.parse.quote(news.title)
+
+    return ShareInfo(
+        news_id=news.id,
+        title=news.title,
+        url=article_url,
+        telegram_url=f"https://t.me/share/url?url={encoded_url}&text={encoded_title}",
+        vk_url=f"https://vk.com/share.php?url={encoded_url}&title={encoded_title}",
+        whatsapp_url=f"https://api.whatsapp.com/send?text={encoded_title}%20{encoded_url}",
+        twitter_url=f"https://twitter.com/intent/tweet?url={encoded_url}&text={encoded_title}",
+    )

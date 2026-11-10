@@ -1,31 +1,68 @@
-# Агрегатор новостей
+# PulseNews — Агрегатор новостей
 
-Этот проект представляет собой сервис для автоматического сбора, классификации и персонализированной выдачи новостного контента из различных источников (сайты, Telegram-каналы и др.).
+Сервис автоматического сбора, классификации и персонализированной выдачи новостей из веб-источников и Telegram-каналов.
 
-## Технологический стек
+## Стек технологий
 
-### Backend
-* **Язык программирования:** Python
-* **Фреймворк:** FastAPI (высокопроизводительный асинхронный фреймворк для API)
-* **База данных:** SQLite (легковесная БД для старта разработки) / SQLAlchemy (ORM) + Alembic (миграции)
-* **Парсинг данных:** BeautifulSoup4 / Scrapy / Telethon (для Telegram API)
-* **Фоновые задачи:** Celery + Redis или APScheduler (для периодического сбора новостей)
-* **Машинное обучение (ML):** scikit-learn / HuggingFace Transformers (для классификации текстов и извлечения тегов)
+- **Backend:** Python 3.11+, FastAPI, SQLAlchemy, SQLite, Pydantic v2, PyJWT
+- **Frontend:** React 18, Vite, Tailwind CSS
+- **ML / NLP:** Определение тегов, категории, региона, языка и даты публикации
+- **Инфраструктура:** Docker, Docker Compose, Nginx
 
-### Frontend
-* **Фреймворк:** React или Vue.js (Next.js/Nuxt.js для SSR и SEO)
-* **Стилизация:** Tailwind CSS
-* **Взаимодействие с API:** Axios / Fetch API
+---
 
-### QA (Тестирование)
-* **Backend тесты:** Pytest
-* **E2E тесты:** Playwright или Cypress
+## Быстрый запуск
 
-## Структура проекта
+### Через Docker (рекомендуется)
 
-Проект разделен на три основные части:
-* **backend/** - Серверная часть, API, базы данных, скрипты машинного обучения и парсеры.
-* **frontend/** - Пользовательский интерфейс и клиентская логика.
-* **qa/** - Инфраструктура для автоматизированного тестирования.
+```bat
+start\start.bat
+```
+Либо напрямую:
+```bash
+docker compose up --build -d
+```
 
-Каждая директория содержит файл `info.md` с кратким описанием её назначения.
+| Сервис | Адрес |
+| :--- | :--- |
+| Приложение (Frontend) | http://localhost:5173 |
+| Документация API (Swagger) | http://localhost:8000/api/docs |
+| Проверка статуса (Health) | http://localhost:8000/api/health |
+
+Остановка контейнеров:
+```bat
+start\stop.bat
+```
+
+### Локальный запуск (без Docker)
+
+**1. Бэкенд:**
+```bash
+pip install -r backend/requirements.txt
+uvicorn backend.main:app --reload --port 8000
+```
+
+**2. Фронтенд:**
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+---
+
+## Демо-аккаунты
+
+| Роль | Email | Пароль |
+| :--- | :--- | :--- |
+| Администратор | `admin@pulsenews.local` | `Admin123!` |
+| Пользователь | `user@pulsenews.local` | `Demo123!` |
+| Премиум | `premium@pulsenews.local` | `Demo123!` |
+
+---
+
+## Запуск тестов
+
+```bash
+pytest qa/backend
+```
