@@ -73,12 +73,6 @@ News_project/
 - **Инфраструктура**: Docker, Docker Compose, nginx (reverse proxy на `/api`).
 - **Тестирование**: pytest + FastAPI TestClient, Playwright (Edge/Chrome).
 
-## Скриншоты
-
-| Главная | Новость | Админка |
-| :---: | :---: | :---: |
-| ![Главная](info/screenshots/home.png) | ![Новость](info/screenshots/news-detail.png) | ![Админка](info/screenshots/admin.png) |
-
 ## Дизайн для Figma
 
 - [SVG-набор для Figma](design/figma/README.md) — 14 фреймов: desktop, mobile, design system, states, share modal и карта прототипа.
