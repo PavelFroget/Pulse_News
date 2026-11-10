@@ -1,0 +1,195 @@
+import hashlib
+import re
+import secrets
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Iterable, Optional
+
+import jwt
+from fastapi import Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy.orm import Session
+
+from backend.app.config import settings
+from backend.db.database import get_db
+from backend.db.models import User, UserSession
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_PREFIX}/auth/login", auto_error=False)
+
+PASSWORD_POLICY_MESSAGE = (
+    "Пароль должен содержать не менее 8 символов и включать минимум 3 из 4 групп: "
+    "строчные буквы, заглавные буквы, цифры, специальные символы."
+)
+
+
+def hash_password(password: str) -> str:
+    """PBKDF2-HMAC-SHA256 with a random salt (stdlib only, no external deps)."""
+    salt = secrets.token_hex(16)
+    iterations = 260_000
+    key = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), iterations)
+    return f"pbkdf2:sha256:{iterations}${salt}${key.hex()}"
+
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    try:
+        if not hashed_password or "$" not in hashed_password:
+            return False
+        header, salt, stored_key = hashed_password.split("$")
+        iterations = int(header.split(":")[2])
+        new_key = hashlib.pbkdf2_hmac(
+            "sha256", plain_password.encode("utf-8"), salt.encode("utf-8"), iterations
+        ).hex()
+        return secrets.compare_digest(new_key, stored_key)
+    except Exception:
+        return False
+
+
+def validate_password_strength(password: str) -> None:
+    if len(password) < 8:
+        raise HTTPException(status_code=422, detail=PASSWORD_POLICY_MESSAGE)
+    classes = 0
+    classes += bool(re.search(r"[a-z]", password))
+    classes += bool(re.search(r"[A-Z]", password))
+    classes += bool(re.search(r"\d", password))
+    classes += bool(re.search(r"[^A-Za-z0-9]", password))
+    if classes < 3:
+        raise HTTPException(status_code=422, detail=PASSWORD_POLICY_MESSAGE)
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _encode(data: dict, expires_delta: timedelta, token_type: str) -> str:
+    payload = data.copy()
+    payload.update(
+        {
+            "exp": datetime.now(timezone.utc) + expires_delta,
+            "iat": datetime.now(timezone.utc),
+            "type": token_type,
+            "jti": uuid.uuid4().hex,
+        }
+    )
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+
+def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
+    return _encode(
+        data,
+        expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+        "access",
+    )
+
+
+def create_refresh_token(data: dict) -> str:
+    return _encode(data, timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS), "refresh")
+
+
+def decode_token(token: str, expected_type: str = "access") -> dict:
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+    except jwt.PyJWTError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Недействительный или просроченный токен авторизации",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if payload.get("type") != expected_type:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Неверный тип токена",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return payload
+
+
+def create_user_session(db: Session, user: User, device_info: str | None = None) -> tuple[str, str]:
+    """Creates a session row and returns (access_token, refresh_token)."""
+    refresh_token = create_refresh_token({"sub": str(user.id)})
+    session = UserSession(
+        user_id=user.id,
+        refresh_token_hash=hash_token(refresh_token),
+        device_info=(device_info or "")[:255] or None,
+        expires_at=datetime.utcnow() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+        is_active=True,
+    )
+    db.add(session)
+    db.commit()
+    db.refresh(session)
+
+    access_token = create_access_token(
+        {
+            "sub": str(user.id),
+            "email": user.email,
+            "role": user.role.name if user.role else "user",
+            "sid": session.id,
+        }
+    )
+    return access_token, refresh_token
+
+
+def _resolve_user(token: Optional[str], db: Session) -> Optional[User]:
+    if not token:
+        return None
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+    except jwt.PyJWTError:
+        return None
+    if payload.get("type") != "access":
+        return None
+    user_id = payload.get("sub")
+    if not user_id:
+        return None
+    sid = payload.get("sid")
+    if sid:
+        session = db.query(UserSession).filter(UserSession.id == int(sid)).first()
+        if not session or not session.is_active:
+            return None
+    user = db.query(User).filter(User.id == int(user_id), User.status == "active").first()
+    return user
+
+
+def get_current_user_optional(
+    token: Optional[str] = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
+) -> Optional[User]:
+    return _resolve_user(token, db)
+
+
+def get_current_user(
+    token: Optional[str] = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
+) -> User:
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Требуется авторизация в системе",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    user = _resolve_user(token, db)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Недействительный токен или сессия завершена",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user
+
+
+def require_role(allowed_roles: Iterable[str]):
+    allowed = set(allowed_roles)
+
+    def role_checker(current_user: User = Depends(get_current_user)) -> User:
+        role_name = current_user.role.name if current_user.role else "guest"
+        if role_name not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Недостаточно прав. Требуется одна из ролей: {', '.join(sorted(allowed))}",
+            )
+        return current_user
+
+    return role_checker
+
+
+require_admin = require_role(["admin"])
+require_premium = require_role(["premium", "admin"])

@@ -1,0 +1,557 @@
+import { useEffect, useState } from 'react'
+import PageHeader from '../components/PageHeader'
+import {
+  Chart,
+  Check,
+  Pause,
+  Play,
+  Plus,
+  Refresh,
+  Shield,
+  Sliders,
+  Trash,
+  UserIcon,
+} from '../components/Icons'
+import { api, formatDate } from '../lib/api'
+
+const roleLabels = { user: 'Пользователь', premium: 'Premium', admin: 'Администратор' }
+
+export default function AdminPage() {
+  const [tab, setTab] = useState('sources') // 'filters' | 'sources' | 'users' | 'system'
+  const [stats, setStats] = useState(null)
+  const [sources, setSources] = useState([])
+  const [users, setUsers] = useState([])
+  const [health, setHealth] = useState([])
+  const [tags, setTags] = useState([])
+
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState('')
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+
+  // Form states
+  const [sourceForm, setSourceForm] = useState({
+    name: '',
+    url: '',
+    type: 'web',
+    parse_frequency: 60,
+    legal_consent_flag: true,
+  })
+
+  const [tagForm, setTagForm] = useState({
+    name: '',
+    slug: '',
+    is_system: false,
+  })
+
+  const load = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const [statsData, sourcesData, usersData, healthData, tagsData] = await Promise.all([
+        api('/admin/stats'),
+        api('/sources'),
+        api('/admin/users'),
+        api('/admin/sources/health'),
+        api('/tags'),
+      ])
+      setStats(statsData)
+      setSources(sourcesData)
+      setUsers(usersData)
+      setHealth(healthData)
+      setTags(tagsData)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load()
+  }, [])
+
+  const notify = (text) => {
+    setMessage(text)
+    setError('')
+    setTimeout(() => setMessage(''), 4000)
+  }
+
+  // Tags CRUD
+  const addTag = async (e) => {
+    e.preventDefault()
+    setBusy('add-tag')
+    setError('')
+    try {
+      const slug = tagForm.slug.trim() || tagForm.name.trim().toLowerCase().replace(/\s+/g, '-')
+      await api('/tags', {
+        method: 'POST',
+        body: { name: tagForm.name.trim(), slug, is_system: tagForm.is_system },
+      })
+      setTagForm({ name: '', slug: '', is_system: false })
+      notify('Тег успешно создан')
+      const updated = await api('/tags')
+      setTags(updated)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const removeTag = async (t) => {
+    if (!window.confirm(`Удалить тег #${t.name}?`)) return
+    setBusy(`delete-tag-${t.id}`)
+    try {
+      await api(`/tags/${t.id}`, { method: 'DELETE' })
+      notify(`Тег #${t.name} удален`)
+      setTags((prev) => prev.filter((item) => item.id !== t.id))
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  // Sources CRUD
+  const addSource = async (event) => {
+    event.preventDefault()
+    setBusy('add-source')
+    setError('')
+    try {
+      await api('/sources', {
+        method: 'POST',
+        body: { ...sourceForm, parse_frequency: Number(sourceForm.parse_frequency) },
+      })
+      setSourceForm({ name: '', url: '', type: 'web', parse_frequency: 60, legal_consent_flag: true })
+      notify('Источник добавлен')
+      await load()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const toggleSource = async (source) => {
+    setBusy(`source-${source.id}`)
+    try {
+      await api(`/sources/${source.id}`, {
+        method: 'PUT',
+        body: { status: source.status === 'active' ? 'paused' : 'active' },
+      })
+      notify(source.status === 'active' ? 'Источник поставлен на паузу' : 'Источник активирован')
+      await load()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const parseSource = async (source) => {
+    setBusy(`parse-${source.id}`)
+    try {
+      const result = await api(`/sources/${source.id}/parse`, { method: 'POST' })
+      notify(result.error ? `Ошибка: ${result.error}` : `${source.name}: получено ${result.fetched}, новых ${result.created}`)
+      await load()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const parseAll = async () => {
+    setBusy('parse-all')
+    try {
+      const result = await api('/admin/parse', { method: 'POST' })
+      notify(`Обработано источников: ${result.sources_processed}, новых материалов: ${result.created}`)
+      await load()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const removeSource = async (source) => {
+    if (!window.confirm(`Удалить источник «${source.name}»?`)) return
+    setBusy(`delete-${source.id}`)
+    try {
+      await api(`/sources/${source.id}`, { method: 'DELETE' })
+      notify('Источник удалён')
+      await load()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  // Users update
+  const updateUser = async (user, patch) => {
+    setBusy(`user-${user.id}`)
+    try {
+      await api(`/admin/users/${user.id}`, { method: 'PUT', body: patch })
+      notify('Пользователь обновлён')
+      await load()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const statCards = stats
+    ? [
+        { label: 'Новостей', value: stats.news_total, hint: `+${stats.news_published_today} за сегодня` },
+        { label: 'Источников', value: stats.sources_total, hint: `${stats.sources_active} активных` },
+        { label: 'Пользователей', value: stats.users_total, hint: 'все роли' },
+        { label: 'Просмотров', value: stats.views_total, hint: 'всего' },
+        { label: 'Тегов', value: stats.tags_total, hint: 'активных' },
+        { label: 'Закладок', value: stats.bookmarks_total, hint: 'сохранено' },
+      ]
+    : []
+
+  return (
+    <div className="container-page py-8">
+      <PageHeader
+        eyebrow="Служебный раздел"
+        title="Панель управления"
+        description=""
+        actions={
+          <button type="button" onClick={parseAll} disabled={busy === 'parse-all'} className="btn-primary btn-sm">
+            <Refresh className={`h-4 w-4 ${busy === 'parse-all' ? 'animate-spin' : ''}`} />
+            {busy === 'parse-all' ? 'Запускаем…' : 'Запустить парсинг'}
+          </button>
+        }
+      />
+
+      {message && (
+        <div className="mt-4 flex items-center gap-2 border border-acid/50 bg-brand-50 px-4 py-3 font-mono text-xs text-slate-600">
+          <Check className="h-4 w-4 shrink-0 text-acid" /> <span className="font-bold text-acid">OK://</span> {message}
+        </div>
+      )}
+      {error && (
+        <div className="mt-4 border border-danger/60 bg-rose-50 px-4 py-3 font-mono text-xs text-danger">
+          <span className="font-bold">ERR://</span> {error}
+        </div>
+      )}
+
+      {/* KPI Stats Grid */}
+      <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+        {statCards.map((card, index) => (
+          <div key={card.label} className="stat-card">
+            <span className="tech absolute right-2 top-2" aria-hidden="true">0{index + 1}</span>
+            <span className="stat-value">{Number(card.value).toLocaleString('ru-RU')}</span>
+            <span className="stat-label">{card.label}</span>
+            <span className="tech normal-case tracking-normal">{card.hint}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Main Tabs matching Wireframe Page 8:
+          [ ТЕГИ ] [ ИСТОЧНИКИ ] [ ПОЛЬЗОВАТЕЛИ ] [ СОСТОЯНИЕ СИСТЕМЫ ] */}
+      <div className="mt-6 flex flex-wrap gap-1.5 border border-line2 p-1 bg-panel">
+        {[
+          { id: 'filters', label: 'ТЕГИ', icon: Sliders },
+          { id: 'sources', label: 'ИСТОЧНИКИ', icon: Refresh },
+          { id: 'users', label: 'ПОЛЬЗОВАТЕЛИ', icon: UserIcon },
+          { id: 'system', label: 'СОСТОЯНИЕ СИСТЕМЫ', icon: Chart },
+        ].map((item) => {
+          const Icon = item.icon
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`inline-flex flex-1 items-center justify-center gap-2 border px-4 py-2.5 font-mono text-xs font-semibold uppercase tracking-[0.12em] transition min-w-[160px] ${
+                tab === item.id
+                  ? 'border-acid bg-acid text-black font-bold'
+                  : 'border-transparent text-fog hover:border-line2 hover:bg-panel2 hover:text-acid'
+              }`}
+            >
+              <Icon className="h-4 w-4" /> {item.label}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* ================= TAB CONTENT ================= */}
+      <div className="mt-5">
+        {loading ? (
+          <div className="skeleton h-72" />
+        ) : tab === 'filters' ? (
+          /* TAB: ТЕГИ */
+          <div className="space-y-6">
+            {/* Tags Management */}
+            <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
+              <div className="card p-5">
+                <div className="terminal-head mb-4 -mx-5 -mt-5">
+                  <span className="terminal-title">taxonomy://tags ({tags.length})</span>
+                </div>
+                <div className="flex flex-wrap gap-2 max-h-72 overflow-y-auto pr-2">
+                  {tags.map((t) => (
+                    <span
+                      key={t.id}
+                      className="inline-flex items-center gap-1.5 border border-line2 bg-panel2 px-2.5 py-1 font-mono text-xs text-fog"
+                    >
+                      #{t.name}
+                      <button
+                        type="button"
+                        onClick={() => removeTag(t)}
+                        disabled={busy === `delete-tag-${t.id}`}
+                        className="text-dim hover:text-danger ml-1"
+                        title="Удалить тег"
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Add Tag Form */}
+              <form onSubmit={addTag} className="terminal h-fit">
+                <div className="terminal-head">
+                  <span className="flex items-center gap-2">
+                    <Plus className="h-4 w-4 text-acid" />
+                    <span className="terminal-title">add://tag</span>
+                  </span>
+                </div>
+                <div className="space-y-3 p-5">
+                  <label className="block">
+                    <span className="label">Название тега</span>
+                    <input
+                      required
+                      value={tagForm.name}
+                      onChange={(e) => setTagForm({ ...tagForm, name: e.target.value })}
+                      className="input"
+                      placeholder="Например, Криптовалюта"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="label">Slug</span>
+                    <input
+                      value={tagForm.slug}
+                      onChange={(e) => setTagForm({ ...tagForm, slug: e.target.value })}
+                      className="input"
+                      placeholder="crypto (необязательно)"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={busy === 'add-tag'}
+                    className="btn-primary w-full mt-2"
+                  >
+                    {busy === 'add-tag' ? 'Создаем…' : 'Создать тег'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        ) : tab === 'sources' ? (
+          /* TAB: ИСТОЧНИКИ */
+          <div className="grid gap-5 xl:grid-cols-[1fr_360px]">
+            <div className="table-wrap">
+              <table className="table-base">
+                <thead>
+                  <tr>
+                    <th>Источник</th>
+                    <th>Тип</th>
+                    <th>Частота</th>
+                    <th>Статус</th>
+                    <th>Последний парсинг</th>
+                    <th className="text-right">Действия</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sources.map((source) => {
+                    const healthRow = health.find((item) => item.id === source.id)
+                    return (
+                      <tr key={source.id}>
+                        <td>
+                          <div className="font-semibold text-slate-600">{source.name}</div>
+                          <div className="max-w-[260px] truncate font-mono text-[10px] text-dim">{source.url}</div>
+                        </td>
+                        <td><span className="badge-slate uppercase">{source.type}</span></td>
+                        <td className="text-xs text-fog">{source.parse_frequency} мин</td>
+                        <td>
+                          <span className={source.status === 'active' ? 'badge-accent' : source.status === 'error' ? 'badge-amber' : 'badge-slate'}>
+                            {source.status}
+                          </span>
+                          {healthRow?.is_stale && <span className="ml-1 font-mono text-[10px] text-warn">устарел</span>}
+                        </td>
+                        <td className="text-xs text-fog">
+                          {source.last_parsed_at ? formatDate(source.last_parsed_at) : '—'}
+                        </td>
+                        <td>
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => parseSource(source)}
+                              disabled={busy === `parse-${source.id}`}
+                              className="border border-line2 p-2 text-dim transition hover:border-acid hover:text-acid"
+                              title="Запустить парсинг"
+                            >
+                              <Refresh className={`h-4 w-4 ${busy === `parse-${source.id}` ? 'animate-spin' : ''}`} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleSource(source)}
+                              className="border border-line2 p-2 text-dim transition hover:border-acid hover:text-acid"
+                              title={source.status === 'active' ? 'Пауза' : 'Активировать'}
+                            >
+                              {source.status === 'active' ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeSource(source)}
+                              className="border border-line2 p-2 text-dim transition hover:border-danger hover:text-danger"
+                              title="Удалить"
+                            >
+                              <Trash className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <form onSubmit={addSource} className="terminal h-fit">
+              <div className="terminal-head">
+                <span className="flex items-center gap-2">
+                  <Plus className="h-4 w-4 text-acid" />
+                  <span className="terminal-title">add://source</span>
+                </span>
+              </div>
+              <div className="space-y-3 p-5">
+                <label className="block">
+                  <span className="label">Название</span>
+                  <input required value={sourceForm.name} onChange={(event) => setSourceForm({ ...sourceForm, name: event.target.value })} className="input" placeholder="Например, Lenta.ru" />
+                </label>
+                <label className="block">
+                  <span className="label">URL</span>
+                  <input required type="url" value={sourceForm.url} onChange={(event) => setSourceForm({ ...sourceForm, url: event.target.value })} className="input" placeholder="https://example.com/rss" />
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="block">
+                    <span className="label">Тип</span>
+                    <select value={sourceForm.type} onChange={(event) => setSourceForm({ ...sourceForm, type: event.target.value })} className="select">
+                      <option value="web">Web/RSS</option>
+                      <option value="telegram">Telegram</option>
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="label">Период, мин</span>
+                    <input type="number" min="5" value={sourceForm.parse_frequency} onChange={(event) => setSourceForm({ ...sourceForm, parse_frequency: event.target.value })} className="input" />
+                  </label>
+                </div>
+                <label className="flex items-start gap-2.5 font-mono text-[11px] leading-5 text-fog">
+                  <input
+                    type="checkbox"
+                    checked={sourceForm.legal_consent_flag}
+                    onChange={(event) => setSourceForm({ ...sourceForm, legal_consent_flag: event.target.checked })}
+                  />
+                  Юридическое согласие на сбор материалов получено
+                </label>
+                <button type="submit" disabled={busy === 'add-source'} className="btn-primary w-full">
+                  {busy === 'add-source' ? 'Добавляем…' : 'Добавить источник'}
+                </button>
+              </div>
+            </form>
+          </div>
+        ) : tab === 'users' ? (
+          /* TAB: ПОЛЬЗОВАТЕЛИ */
+          <div className="table-wrap">
+            <table className="table-base">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Email</th>
+                  <th>Роль</th>
+                  <th>Статус</th>
+                  <th>Регистрация</th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((u) => (
+                  <tr key={u.id}>
+                    <td className="font-mono text-[11px] text-dim">#{u.id}</td>
+                    <td>
+                      <div className="font-semibold text-slate-600">{u.email}</div>
+                    </td>
+                    <td>
+                      <select
+                        value={u.role?.name || 'user'}
+                        onChange={(event) => updateUser(u, { role: event.target.value })}
+                        disabled={busy === `user-${u.id}`}
+                        className="select h-9 w-auto min-w-[140px] py-1 text-xs"
+                      >
+                        {Object.entries(roleLabels).map(([value, label]) => (
+                          <option key={value} value={value}>{label}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td>
+                      <select
+                        value={u.status}
+                        onChange={(event) => updateUser(u, { status: event.target.value })}
+                        disabled={busy === `user-${u.id}`}
+                        className="select h-9 w-auto min-w-[120px] py-1 text-xs"
+                      >
+                        <option value="active">active</option>
+                        <option value="inactive">inactive</option>
+                        <option value="banned">banned</option>
+                      </select>
+                    </td>
+                    <td className="text-xs text-fog">{formatDate(u.created_at, false)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          /* TAB: СОСТОЯНИЕ СИСТЕМЫ */
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="card p-6">
+              <div className="flex items-center gap-2.5">
+                <Shield className="h-5 w-5 text-acid" />
+                <div>
+                  <p className="tech-acid">sys://parsers</p>
+                  <h2 className="font-display text-lg font-bold uppercase tracking-tight text-ink">Парсеры</h2>
+                </div>
+              </div>
+              <div className="mt-4 space-y-2">
+                {health.map((item) => (
+                  <div key={item.id} className="flex items-center justify-between border border-line bg-panel2 px-3 py-2.5">
+                    <span className="font-mono text-xs font-semibold text-slate-600">{item.name}</span>
+                    <span className="flex items-center gap-2">
+                      <span className={item.status === 'active' ? 'badge-accent' : 'badge-slate'}>{item.status}</span>
+                      {item.is_stale && <span className="badge-amber">нет данных</span>}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="card p-6">
+              <p className="tech-acid">sys://activity</p>
+              <h2 className="mt-1.5 font-display text-lg font-bold uppercase tracking-tight text-ink">Последняя активность</h2>
+              <p className="mt-3 font-mono text-xs leading-6 text-slate-600">
+                Последний успешный парсинг: {stats?.last_parse_at ? formatDate(stats.last_parse_at) : 'ещё не запускался'}
+              </p>
+              <p className="mt-2 font-mono text-[11px] leading-6 text-dim">
+                <span className="text-acid" aria-hidden="true">&gt;</span> парсер работает по расписанию каждые 15 минут
+                при включённом планировщике.
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
