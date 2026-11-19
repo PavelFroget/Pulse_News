@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     # --- App behaviour ---
     SEED_ON_START: bool = _bool(os.getenv("SEED_ON_START"), True)
     ENABLE_SCHEDULER: bool = _bool(os.getenv("ENABLE_SCHEDULER"), False)
+    SCHEDULER_INTERVAL_MINUTES: int = int(os.getenv("SCHEDULER_INTERVAL_MINUTES", "30"))
+    ENABLE_TELEGRAM_PARSING: bool = _bool(os.getenv("ENABLE_TELEGRAM_PARSING"), False)
     DEMO_MODE: bool = _bool(os.getenv("DEMO_MODE"), True)
     CORS_ORIGINS: str = os.getenv("CORS_ORIGINS", "*")
 

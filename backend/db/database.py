@@ -23,3 +23,12 @@ def init_db() -> None:
     from backend.db import models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+
+    # Safe migration for existing SQLite database
+    try:
+        with engine.begin() as conn:
+            columns = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(news)").fetchall()]
+            if "image_url" not in columns:
+                conn.exec_driver_sql("ALTER TABLE news ADD COLUMN image_url VARCHAR(1000)")
+    except Exception:
+        pass

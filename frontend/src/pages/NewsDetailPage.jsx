@@ -31,6 +31,7 @@ export default function NewsDetailPage() {
   const [error, setError] = useState('')
   const [bookmarked, setBookmarked] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
+  const [imgError, setImgError] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -149,42 +150,19 @@ export default function NewsDetailPage() {
             </a>
           </div>
 
-          {/* Large Article Image / Media Gallery Slider (Page 5 Wireframe) */}
-          <div className="relative mt-7 overflow-hidden border-2 border-line2 bg-panel2">
-            <div className="relative h-64 sm:h-96 w-full overflow-hidden bg-black flex items-center justify-center">
-              {news.image_url ? (
+          {/* Large Article Image (ONLY rendered if image_url exists and loaded successfully) */}
+          {news.image_url && !imgError && (
+            <div className="relative mt-7 overflow-hidden border-2 border-line2 bg-panel2 shadow-brut">
+              <div className="relative h-64 sm:h-96 w-full overflow-hidden bg-black flex items-center justify-center">
                 <img
                   src={news.image_url}
                   alt={news.title}
-                  className="h-full w-full object-cover grayscale contrast-125 hover:grayscale-0 transition-all duration-300"
+                  onError={() => setImgError(true)}
+                  className="h-full w-full object-cover transition-all duration-300"
                 />
-              ) : (
-                <div className="relative flex h-full w-full flex-col justify-between p-6 font-mono text-dim select-none bg-[#090909]">
-                  <div className="dither absolute inset-0 opacity-40 pointer-events-none" />
-                  <div className="relative flex items-center justify-between text-xs text-acid">
-                    <span>MEDIA_STREAM // ARTICLE</span>
-                    <span>SIGNAL_LOCKED</span>
-                  </div>
-                  <div className="relative text-center my-auto">
-                    <p className="pixel text-4xl text-line2 opacity-40">PULSE//MEDIA</p>
-                    <p className="tech mt-2 text-fog">иллюстрация к материалу</p>
-                  </div>
-                  <div className="relative flex items-center justify-between text-[10px] text-dim">
-                    <span>1-BIT_DITHER</span>
-                    <span>ORIGINAL_PHOTO_OK</span>
-                  </div>
-                </div>
-              )}
-
-              {/* Slider dots pagination (Page 5 Wireframe: "...") */}
-              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-2 bg-black/85 border border-line2 px-3 py-1.5 select-none">
-                <span className="h-2 w-2 bg-acid" />
-                <span className="h-2 w-2 bg-line2" />
-                <span className="h-2 w-2 bg-line2" />
-                <span className="tech ml-1 text-[9px] text-acid">01/03</span>
               </div>
             </div>
-          </div>
+          )}
 
           <div className="prose-news mt-8">
             {paragraphs.map((paragraph, index) => (

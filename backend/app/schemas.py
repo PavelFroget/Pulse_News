@@ -198,6 +198,7 @@ class NewsBase(BaseModel):
     title: str
     content: Optional[str] = None
     snippet: Optional[str] = None
+    image_url: Optional[str] = None
     original_url: str
     source_id: int
     category_id: Optional[int] = None
@@ -217,6 +218,7 @@ class NewsOut(ORMModel):
     title: str
     snippet: Optional[str] = None
     content: Optional[str] = None
+    image_url: Optional[str] = None
     original_url: str
     published_at: datetime
     created_at: datetime

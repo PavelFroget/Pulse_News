@@ -70,14 +70,25 @@ TAGS = [
 ]
 
 SOURCES = [
+    # Российские СМИ
     ("web", "https://www.rbc.ru", "РБК", 30, 0.92, "Россия"),
-    ("web", "https://habr.com/ru/", "Хабр", 45, 0.86, "Россия"),
     ("web", "https://tass.ru", "ТАСС", 20, 0.95, "Россия"),
     ("web", "https://www.kommersant.ru", "Коммерсантъ", 40, 0.93, "Россия"),
     ("web", "https://www.vedomosti.ru", "Ведомости", 40, 0.91, "Россия"),
-    ("telegram", "https://t.me/durov_code", "Код Дурова", 15, 0.78, "Россия"),
+    ("web", "https://lenta.ru", "Lenta.ru", 30, 0.88, "Россия"),
+    ("web", "https://habr.com/ru/", "Хабр", 45, 0.86, "Россия"),
     ("web", "https://nkj.ru", "Наука и жизнь", 90, 0.84, "Россия"),
+    ("web", "https://3dnews.ru", "3DNews", 45, 0.85, "Россия"),
     ("web", "https://www.sport-express.ru", "Спорт-Экспресс", 30, 0.88, "Россия"),
+    ("web", "https://63.ru", "63.RU (Самара)", 30, 0.82, "Россия"),
+    # Американские и международные СМИ (US & World)
+    ("web", "https://www.theverge.com", "The Verge", 30, 0.91, "США"),
+    ("web", "https://techcrunch.com", "TechCrunch", 30, 0.90, "США"),
+    ("web", "https://edition.cnn.com", "CNN", 20, 0.92, "США"),
+    ("web", "https://www.wired.com", "Wired", 45, 0.89, "США"),
+    # Telegram-каналы (toggleable)
+    ("telegram", "https://t.me/durov_code", "Код Дурова", 15, 0.78, "Россия"),
+    ("telegram", "https://t.me/telegram", "Telegram News", 60, 0.85, "Мир"),
 ]
 
 NEWS_TITLES = {
