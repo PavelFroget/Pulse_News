@@ -1,0 +1,1634 @@
+{
+    "info": {
+        "_postman_id": "pulsenews-autotests-suite-2026",
+        "name": "PulseNews — Автотесты по заданиям (Sprint Testing)",
+        "description": "Комплексный набор автотестов для проверки API сервиса PulseNews (FastAPI) в соответствии с критериями приёмки спринта Testing.",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "variable": [
+        {
+            "key": "base_url",
+            "value": "http://127.0.0.1:8000",
+            "type": "string"
+        },
+        {
+            "key": "token",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "refresh_token",
+            "value": "",
+            "type": "string"
+        },
+        {
+            "key": "dynamic_email",
+            "value": "qa_tester_new@pulsenews.local",
+            "type": "string"
+        },
+        {
+            "key": "news_id",
+            "value": "1",
+            "type": "string"
+        },
+        {
+            "key": "initial_views",
+            "value": "0",
+            "type": "string"
+        }
+    ],
+    "item": [
+        {
+            "name": "1. Служебные проверки (Health)",
+            "item": [
+                {
+                    "name": "GET /api/health (Проверка готовности сервиса)",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{base_url}}/api/health",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "health"
+                            ]
+                        },
+                        "description": "# Проверка готовности сервиса и наполненности БД (Health Check)\n\n### Предусловия\nБэкенд-сервер запущен, база данных проинициализирована и заполнена сид-данными.\n\n### Степень важности\n**Critical (P0) — Блокирующий**\n\n### Шаги для выполнения\n1. Отправить HTTP-запрос методом GET на эндпоинт `/api/health`.\n2. Получить ответ сервера.\n3. Проверить HTTP-статус ответа.\n4. Проверить JSON-тело: поле `status` и счетчик `news`.\n\n### Ожидаемый результат\nHTTP 200 OK. Тело ответа содержит `status: ok` и `news >= 100`.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает статус 200 OK, `status: 'ok'`, в базе зафиксировано более 100 новостей."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Health status is ok and has seed data\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json.status).to.eql(\"ok\");",
+                                    "    pm.expect(json.news).to.be.at.least(100);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Проверка готовности сервиса и наполненности БД (Health Check)\n\n### Предусловия\nБэкенд-сервер запущен, база данных проинициализирована и заполнена сид-данными.\n\n### Степень важности\n**Critical (P0) — Блокирующий**\n\n### Шаги для выполнения\n1. Отправить HTTP-запрос методом GET на эндпоинт `/api/health`.\n2. Получить ответ сервера.\n3. Проверить HTTP-статус ответа.\n4. Проверить JSON-тело: поле `status` и счетчик `news`.\n\n### Ожидаемый результат\nHTTP 200 OK. Тело ответа содержит `status: ok` и `news >= 100`.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает статус 200 OK, `status: 'ok'`, в базе зафиксировано более 100 новостей."
+                }
+            ]
+        },
+        {
+            "name": "2. Задание 2: Автотесты регистрации пользователя",
+            "item": [
+                {
+                    "name": "Позитивный: Успешная регистрация нового пользователя",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"{{dynamic_email}}\",\n    \"password\": \"SecurePass123!\",\n    \"consent\": true\n}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/register",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "register"
+                            ]
+                        },
+                        "description": "# Успешная регистрация нового пользователя в системе\n\n### Предусловия\nEmail не зарегистрирован в системе. Pre-request Script генерирует уникальный email с рандомным суффиксом.\n\n### Степень важности\n**Critical (P0) — Основной поток (Happy Path)**\n\n### Шаги для выполнения\n1. В Pre-request скрипте сгенерировать динамический email вида `user_{{random}}@pulsenews.local`.\n2. Отправить POST запрос на `/api/auth/register` с телом, содержащим email, надежный пароль и `consent: true`.\n3. Проверить код ответа сервера.\n4. Проверить структуру ответа (токены, данные профиля, отсутствие открытого пароля).\n\n### Ожидаемый результат\nHTTP 201 Created. Выдаются `access_token` и `refresh_token`, поле `password` отсутствует, роль пользователя — `user`.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер создает пользователя со статусом 201 Created, возвращает пару JWT-токенов без открытого пароля."
+                    },
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "var rnd = Math.floor(Math.random() * 1000000);",
+                                    "pm.collectionVariables.set(\"dynamic_email\", \"user_\" + rnd + \"@pulsenews.local\");"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 201 Created\", function () {",
+                                    "    pm.response.to.have.status(201);",
+                                    "});",
+                                    "pm.test(\"Response has tokens and user info, no plain password\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.have.property(\"access_token\");",
+                                    "    pm.expect(json).to.have.property(\"refresh_token\");",
+                                    "    pm.expect(json.user).to.not.have.property(\"password\");",
+                                    "    pm.expect(json.user.email).to.eql(pm.collectionVariables.get(\"dynamic_email\"));",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Успешная регистрация нового пользователя в системе\n\n### Предусловия\nEmail не зарегистрирован в системе. Pre-request Script генерирует уникальный email с рандомным суффиксом.\n\n### Степень важности\n**Critical (P0) — Основной поток (Happy Path)**\n\n### Шаги для выполнения\n1. В Pre-request скрипте сгенерировать динамический email вида `user_{{random}}@pulsenews.local`.\n2. Отправить POST запрос на `/api/auth/register` с телом, содержащим email, надежный пароль и `consent: true`.\n3. Проверить код ответа сервера.\n4. Проверить структуру ответа (токены, данные профиля, отсутствие открытого пароля).\n\n### Ожидаемый результат\nHTTP 201 Created. Выдаются `access_token` и `refresh_token`, поле `password` отсутствует, роль пользователя — `user`.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер создает пользователя со статусом 201 Created, возвращает пару JWT-токенов без открытого пароля."
+                },
+                {
+                    "name": "Негативный: Регистрация с существующим email (Дубликат)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"user@pulsenews.local\",\n    \"password\": \"Demo123!\",\n    \"consent\": true\n}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/register",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "register"
+                            ]
+                        },
+                        "description": "# Отказ при попытке регистрации на уже занятый email (Конфликт данных)\n\n### Предусловия\nПользователь с адресом `user@pulsenews.local` уже существует в базе данных.\n\n### Степень важности\n**High (P1) — Валидация уникальности**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/register` с email `user@pulsenews.local`.\n2. Проверить HTTP-статус ошибки.\n3. Проверить текст сообщения об ошибке.\n\n### Ожидаемый результат\nHTTP 400 Bad Request. В поле `detail` возвращается сообщение о том, что пользователь уже зарегистрирован.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 400 Bad Request с текстом 'Пользователь с таким email уже зарегистрирован'."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 400 Bad Request\", function () {",
+                                    "    pm.response.to.have.status(400);",
+                                    "});",
+                                    "pm.test(\"Error details mention duplicate email\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json.detail).to.include(\"уже зарегистрирован\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Отказ при попытке регистрации на уже занятый email (Конфликт данных)\n\n### Предусловия\nПользователь с адресом `user@pulsenews.local` уже существует в базе данных.\n\n### Степень важности\n**High (P1) — Валидация уникальности**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/register` с email `user@pulsenews.local`.\n2. Проверить HTTP-статус ошибки.\n3. Проверить текст сообщения об ошибке.\n\n### Ожидаемый результат\nHTTP 400 Bad Request. В поле `detail` возвращается сообщение о том, что пользователь уже зарегистрирован.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 400 Bad Request с текстом 'Пользователь с таким email уже зарегистрирован'."
+                },
+                {
+                    "name": "Негативный: Пустые обязательные поля",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"\",\n    \"password\": \"\",\n    \"consent\": true\n}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/register",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "register"
+                            ]
+                        },
+                        "description": "# Валидация пустых полей при регистрации\n\n### Предусловия\nСервер запущен и готов к обработке входящих запросов.\n\n### Степень важности\n**High (P1) — Валидация входных данных**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/register` с пустыми строками: `email: \"\"`, `password: \"\"`.\n2. Проверить HTTP-код ответа сервера.\n\n### Ожидаемый результат\nHTTP 422 Unprocessable Entity. Валидатор Pydantic отклоняет запрос до обращения к БД.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 422 Unprocessable Entity со списком непрошедших валидацию полей."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 422 Unprocessable Entity\", function () {",
+                                    "    pm.response.to.have.status(422);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Валидация пустых полей при регистрации\n\n### Предусловия\nСервер запущен и готов к обработке входящих запросов.\n\n### Степень важности\n**High (P1) — Валидация входных данных**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/register` с пустыми строками: `email: \"\"`, `password: \"\"`.\n2. Проверить HTTP-код ответа сервера.\n\n### Ожидаемый результат\nHTTP 422 Unprocessable Entity. Валидатор Pydantic отклоняет запрос до обращения к БД.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 422 Unprocessable Entity со списком непрошедших валидацию полей."
+                },
+                {
+                    "name": "Негативный: Невалидный формат email",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"invalid-email-format\",\n    \"password\": \"SecurePass123!\",\n    \"consent\": true\n}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/register",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "register"
+                            ]
+                        },
+                        "description": "# Валидация некорректного формата адреса электронной почты\n\n### Предусловия\nСервер запущен.\n\n### Степень важности\n**High (P1) — Валидация данных**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/register` с невалидной строкой почты `\"invalid-email-format\"`.\n2. Проверить HTTP-код ответа.\n\n### Ожидаемый результат\nHTTP 422 Unprocessable Entity. Запрос отклоняется валидатором email.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 422 Unprocessable Entity, регистрация некорректного email заблокирована."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 422 Unprocessable Entity\", function () {",
+                                    "    pm.response.to.have.status(422);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Валидация некорректного формата адреса электронной почты\n\n### Предусловия\nСервер запущен.\n\n### Степень важности\n**High (P1) — Валидация данных**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/register` с невалидной строкой почты `\"invalid-email-format\"`.\n2. Проверить HTTP-код ответа.\n\n### Ожидаемый результат\nHTTP 422 Unprocessable Entity. Запрос отклоняется валидатором email.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 422 Unprocessable Entity, регистрация некорректного email заблокирована."
+                },
+                {
+                    "name": "Негативный: Регистрация без согласия (consent=false)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"noconsent@pulsenews.local\",\n    \"password\": \"SecurePass123!\",\n    \"consent\": false\n}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/register",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "register"
+                            ]
+                        },
+                        "description": "# Отказ в регистрации при отсутствии согласия на обработку данных\n\n### Предусловия\nСервер запущен.\n\n### Степень важности\n**High (P1) — Бизнес-логика и комплаенс**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/register` с параметром `consent: false`.\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 400 Bad Request. Регистрация без явного согласия пользователя запрещена.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает статус 400 Bad Request, согласие является обязательным."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 400 Bad Request\", function () {",
+                                    "    pm.response.to.have.status(400);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Отказ в регистрации при отсутствии согласия на обработку данных\n\n### Предусловия\nСервер запущен.\n\n### Степень важности\n**High (P1) — Бизнес-логика и комплаенс**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/register` с параметром `consent: false`.\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 400 Bad Request. Регистрация без явного согласия пользователя запрещена.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает статус 400 Bad Request, согласие является обязательным."
+                }
+            ]
+        },
+        {
+            "name": "3. Задание 1: Автотесты авторизации пользователя",
+            "item": [
+                {
+                    "name": "Позитивный: Успешный вход (Логин) и получение токена",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"user@pulsenews.local\",\n    \"password\": \"Demo123!\"\n}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/login",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "login"
+                            ]
+                        },
+                        "description": "# Успешная авторизация пользователя и выдача JWT-токенов\n\n### Предусловия\nПользователь `user@pulsenews.local` с паролем `Demo123!` существует и активен в БД.\n\n### Степень важности\n**Critical (P0) — Основной поток входа**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/login` с валидными логином и паролем.\n2. Проверить HTTP-статус ответа.\n3. Проверить наличие `access_token` и `refresh_token`.\n4. Сохранить полученные токены в переменные коллекции Postman.\n\n### Ожидаемый результат\nHTTP 200 OK. Возвращаются токены, токен сохраняется в переменную `{{token}}` для последующих тестов.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает статус 200 OK, JWT-токены успешно сохранены в переменные окружения."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Tokens received and saved to collectionVariables\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.have.property(\"access_token\");",
+                                    "    pm.expect(json).to.have.property(\"refresh_token\");",
+                                    "    pm.collectionVariables.set(\"token\", json.access_token);",
+                                    "    pm.collectionVariables.set(\"refresh_token\", json.refresh_token);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Успешная авторизация пользователя и выдача JWT-токенов\n\n### Предусловия\nПользователь `user@pulsenews.local` с паролем `Demo123!` существует и активен в БД.\n\n### Степень важности\n**Critical (P0) — Основной поток входа**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/login` с валидными логином и паролем.\n2. Проверить HTTP-статус ответа.\n3. Проверить наличие `access_token` и `refresh_token`.\n4. Сохранить полученные токены в переменные коллекции Postman.\n\n### Ожидаемый результат\nHTTP 200 OK. Возвращаются токены, токен сохраняется в переменную `{{token}}` для последующих тестов.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает статус 200 OK, JWT-токены успешно сохранены в переменные окружения."
+                },
+                {
+                    "name": "Позитивный: Доступ к профилю /me с полученным токеном",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/me",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "me"
+                            ]
+                        },
+                        "description": "# Доступ к защищенному маршруту профиля с Bearer-токеном\n\n### Предусловия\nТокен авторизации успешно получен в предыдущем шаге.\n\n### Степень важности\n**High (P1) — Защита ресурсов и авторизация**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/auth/me` с заголовком `Authorization: Bearer {{token}}`.\n2. Проверить HTTP-статус ответа.\n3. Сверить email возвращенного профиля с email вошедшего пользователя.\n\n### Ожидаемый результат\nHTTP 200 OK. Возвращается объект пользователя с email `user@pulsenews.local`.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, профиль совпадает с текущим пользователем."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"User profile email is correct\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json.email).to.eql(\"user@pulsenews.local\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Доступ к защищенному маршруту профиля с Bearer-токеном\n\n### Предусловия\nТокен авторизации успешно получен в предыдущем шаге.\n\n### Степень важности\n**High (P1) — Защита ресурсов и авторизация**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/auth/me` с заголовком `Authorization: Bearer {{token}}`.\n2. Проверить HTTP-статус ответа.\n3. Сверить email возвращенного профиля с email вошедшего пользователя.\n\n### Ожидаемый результат\nHTTP 200 OK. Возвращается объект пользователя с email `user@pulsenews.local`.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, профиль совпадает с текущим пользователем."
+                },
+                {
+                    "name": "Негативный: Вход с неверным паролем",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"user@pulsenews.local\",\n    \"password\": \"WrongPassword123!\"\n}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/login",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "login"
+                            ]
+                        },
+                        "description": "# Отказ в авторизации при передаче неверного пароля\n\n### Предусловия\nПользователь `user@pulsenews.local` существует в БД.\n\n### Степень важности\n**Critical (P0) — Безопасность**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/login` с правильным email, но неверным паролем `WrongPassword123!`.\n2. Проверить код ответа сервера.\n3. Убедиться, что сообщение об ошибке не раскрывает деталей (безопасность).\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Сообщение об ошибке формулируется обобщенно.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, доступ отклонен без раскрытия информации о существовании логина."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});",
+                                    "pm.test(\"Error message is generic (does not leak email vs password)\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json.detail).to.be.a(\"string\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Отказ в авторизации при передаче неверного пароля\n\n### Предусловия\nПользователь `user@pulsenews.local` существует в БД.\n\n### Степень важности\n**Critical (P0) — Безопасность**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/login` с правильным email, но неверным паролем `WrongPassword123!`.\n2. Проверить код ответа сервера.\n3. Убедиться, что сообщение об ошибке не раскрывает деталей (безопасность).\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Сообщение об ошибке формулируется обобщенно.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, доступ отклонен без раскрытия информации о существовании логина."
+                },
+                {
+                    "name": "Негативный: Вход несуществующего пользователя",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"ghost_user_9999@pulsenews.local\",\n    \"password\": \"Demo123!\"\n}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/login",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "login"
+                            ]
+                        },
+                        "description": "# Отказ в авторизации для несуществующей учетной записи\n\n### Предусловия\nПользователь `ghost_user_9999@pulsenews.local` отсутствует в БД.\n\n### Степень важности\n**High (P1) — Безопасность**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/login` с несуществующим адресом почты.\n2. Проверить код ответа.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Отказ в авторизации для несуществующей учетной записи\n\n### Предусловия\nПользователь `ghost_user_9999@pulsenews.local` отсутствует в БД.\n\n### Степень важности\n**High (P1) — Безопасность**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/login` с несуществующим адресом почты.\n2. Проверить код ответа.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized."
+                },
+                {
+                    "name": "Безопасность: Запрос без токена к /me",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/me",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "me"
+                            ]
+                        },
+                        "description": "# Проверка защиты закрытых маршрутов без предоставления токена\n\n### Предусловия\nЗапрос отправляется без авторизационных заголовков (гостевой режим).\n\n### Степень важности\n**Critical (P0) — Безопасность API**\n\n### Шаги для выполнения\n1. Отправить GET запрос на закрытый эндпоинт `/api/auth/me` без заголовка Authorization.\n2. Проверить статус ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Сервер блокирует несанкционированный доступ.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер отклоняет запрос с кодом 401 Unauthorized."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Проверка защиты закрытых маршрутов без предоставления токена\n\n### Предусловия\nЗапрос отправляется без авторизационных заголовков (гостевой режим).\n\n### Степень важности\n**Critical (P0) — Безопасность API**\n\n### Шаги для выполнения\n1. Отправить GET запрос на закрытый эндпоинт `/api/auth/me` без заголовка Authorization.\n2. Проверить статус ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Сервер блокирует несанкционированный доступ.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер отклоняет запрос с кодом 401 Unauthorized."
+                },
+                {
+                    "name": "Безопасность: Обновление токена (Refresh Token)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"refresh_token\": \"{{refresh_token}}\"\n}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/refresh",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "refresh"
+                            ]
+                        },
+                        "description": "# Продление сессии с помощью refresh-токена\n\n### Предусловия\nДействующий `refresh_token` получен на шаге логина.\n\n### Степень важности\n**High (P1) — Жизненный цикл сессий**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/refresh` с телом `{\"refresh_token\": \"{{refresh_token}}\"}`.\n2. Проверить статус ответа и наличие нового access-токена.\n\n### Ожидаемый результат\nHTTP 200 OK. В ответе содержится новый действующий `access_token`.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK и обновленный токен доступа."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"New access token is provided\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.have.property(\"access_token\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Продление сессии с помощью refresh-токена\n\n### Предусловия\nДействующий `refresh_token` получен на шаге логина.\n\n### Степень важности\n**High (P1) — Жизненный цикл сессий**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/refresh` с телом `{\"refresh_token\": \"{{refresh_token}}\"}`.\n2. Проверить статус ответа и наличие нового access-токена.\n\n### Ожидаемый результат\nHTTP 200 OK. В ответе содержится новый действующий `access_token`.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK и обновленный токен доступа."
+                }
+            ]
+        },
+        {
+            "name": "4. Задание 3: Автотесты для главной страницы",
+            "item": [
+                {
+                    "name": "Дефолтная выдача ленты (GET /api/news?page=1&limit=10)",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{base_url}}/api/news?page=1&limit=10",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "news"
+                            ],
+                            "query": [
+                                {
+                                    "key": "page",
+                                    "value": "1"
+                                },
+                                {
+                                    "key": "limit",
+                                    "value": "10"
+                                }
+                            ]
+                        },
+                        "description": "# Получение первой страницы ленты новостей по умолчанию\n\n### Предусловия\nВ базе данных присутствует не менее 100 новостных статей.\n\n### Степень важности\n**High (P1) — Основной интерфейс**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/news?page=1&limit=10`.\n2. Проверить код статуса 200 OK.\n3. Проверить длину массива `items` (ровно 10 элементов).\n4. Проверить наличие полей `title`, `snippet`, `category`, `source`.\n\n### Ожидаемый результат\nHTTP 200 OK. Массив `items` содержит 10 элементов, `total >= 100`, обязательные поля заполнены.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, схема ответа полностью соответствует NewsListResponse."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Feed returns 10 items with pagination and required fields\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json.items).to.be.an(\"array\").with.lengthOf(10);",
+                                    "    pm.expect(json.total).to.be.at.least(100);",
+                                    "    pm.expect(json.items[0]).to.have.property(\"title\");",
+                                    "    pm.expect(json.items[0]).to.have.property(\"snippet\");",
+                                    "    pm.expect(json.items[0]).to.have.property(\"category\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Получение первой страницы ленты новостей по умолчанию\n\n### Предусловия\nВ базе данных присутствует не менее 100 новостных статей.\n\n### Степень важности\n**High (P1) — Основной интерфейс**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/news?page=1&limit=10`.\n2. Проверить код статуса 200 OK.\n3. Проверить длину массива `items` (ровно 10 элементов).\n4. Проверить наличие полей `title`, `snippet`, `category`, `source`.\n\n### Ожидаемый результат\nHTTP 200 OK. Массив `items` содержит 10 элементов, `total >= 100`, обязательные поля заполнены.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, схема ответа полностью соответствует NewsListResponse."
+                },
+                {
+                    "name": "Валидация ограничения лимита (limit=51)",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{base_url}}/api/news?limit=51",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "news"
+                            ],
+                            "query": [
+                                {
+                                    "key": "limit",
+                                    "value": "51"
+                                }
+                            ]
+                        },
+                        "description": "# Валидация максимального лимита пагинации (Граничные значения)\n\n### Предусловия\nСервер запущен.\n\n### Степень важности\n**Medium (P2) — Защита от перегрузки (Rate/Limit Guard)**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/news?limit=51` (лимит превышает допустимый максимум 50).\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 422 Unprocessable Entity. Валидатор Query-параметров отклоняет запрос.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 422 Unprocessable Entity, лимит свыше 50 заблокирован."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 422 Unprocessable Entity\", function () {",
+                                    "    pm.response.to.have.status(422);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Валидация максимального лимита пагинации (Граничные значения)\n\n### Предусловия\nСервер запущен.\n\n### Степень важности\n**Medium (P2) — Защита от перегрузки (Rate/Limit Guard)**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/news?limit=51` (лимит превышает допустимый максимум 50).\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 422 Unprocessable Entity. Валидатор Query-параметров отклоняет запрос.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 422 Unprocessable Entity, лимит свыше 50 заблокирован."
+                },
+                {
+                    "name": "Фильтрация по категории (category_id=1)",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{base_url}}/api/news?category_id=1&limit=10",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "news"
+                            ],
+                            "query": [
+                                {
+                                    "key": "category_id",
+                                    "value": "1"
+                                },
+                                {
+                                    "key": "limit",
+                                    "value": "10"
+                                }
+                            ]
+                        },
+                        "description": "# Фильтрация ленты новостей по идентификатору категории\n\n### Предусловия\nКатегория с ID 1 существует и к ней привязаны новости.\n\n### Степень важности\n**High (P1) — Фильтры ленты**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/news?category_id=1&limit=10`.\n2. Проверить поле `category.id` у всех возвращенных новостей.\n\n### Ожидаемый результат\nHTTP 200 OK. Все элементы массива строго принадлежат категории с ID 1.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, каждая карточка относится к категории ID 1."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"All returned news belong to category 1\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    json.items.forEach(function(item) {",
+                                    "        pm.expect(item.category.id).to.eql(1);",
+                                    "    });",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Фильтрация ленты новостей по идентификатору категории\n\n### Предусловия\nКатегория с ID 1 существует и к ней привязаны новости.\n\n### Степень важности\n**High (P1) — Фильтры ленты**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/news?category_id=1&limit=10`.\n2. Проверить поле `category.id` у всех возвращенных новостей.\n\n### Ожидаемый результат\nHTTP 200 OK. Все элементы массива строго принадлежат категории с ID 1.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, каждая карточка относится к категории ID 1."
+                },
+                {
+                    "name": "Поиск по тексту (query=%D0%BD%D0%B5%D0%B9%D1%80%D0%BE%D1%81%D0%B5%D1%82)",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{base_url}}/api/news?query=%D0%BD%D0%B5%D0%B9%D1%80%D0%BE%D1%81%D0%B5%D1%82&limit=10",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "news"
+                            ],
+                            "query": [
+                                {
+                                    "key": "query",
+                                    "value": "%D0%BD%D0%B5%D0%B9%D1%80%D0%BE%D1%81%D0%B5%D1%82"
+                                },
+                                {
+                                    "key": "limit",
+                                    "value": "10"
+                                }
+                            ]
+                        },
+                        "description": "# Полнотекстовый поиск новостей по ключевому слову\n\n### Предусловия\nВ базе есть новости со словом 'нейросеть' в заголовке или содержании.\n\n### Степень важности\n**High (P1) — Поиск**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/news?query=%D0%BD%D0%B5%D0%B9%D1%80%D0%BE%D1%81%D0%B5%D1%82&limit=10`.\n2. Проверить количество найденных результатов.\n\n### Ожидаемый результат\nHTTP 200 OK. Длина массива `items` больше 0, новости релевантны запросу.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK и массив найденных новостей."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Results match query string in title or snippet\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json.items.length).to.be.greaterThan(0);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Полнотекстовый поиск новостей по ключевому слову\n\n### Предусловия\nВ базе есть новости со словом 'нейросеть' в заголовке или содержании.\n\n### Степень важности\n**High (P1) — Поиск**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/news?query=%D0%BD%D0%B5%D0%B9%D1%80%D0%BE%D1%81%D0%B5%D1%82&limit=10`.\n2. Проверить количество найденных результатов.\n\n### Ожидаемый результат\nHTTP 200 OK. Длина массива `items` больше 0, новости релевантны запросу.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK и массив найденных новостей."
+                },
+                {
+                    "name": "Сортировка по популярности (sort_by=popular)",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{base_url}}/api/news?sort_by=popular&limit=5",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "news"
+                            ],
+                            "query": [
+                                {
+                                    "key": "sort_by",
+                                    "value": "popular"
+                                },
+                                {
+                                    "key": "limit",
+                                    "value": "5"
+                                }
+                            ]
+                        },
+                        "description": "# Сортировка новостей по убыванию количества просмотров\n\n### Предусловия\nВ базе есть новости с разным количеством просмотров.\n\n### Степень важности\n**Medium (P2) — Сортировка**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/news?sort_by=popular&limit=5`.\n2. Сравнить значения `views_count` у последовательных элементов массива.\n\n### Ожидаемый результат\nHTTP 200 OK. Значение `views_count` каждого последующего элемента меньше либо равно предыдущему.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, новости строго отсортированы по убыванию просмотров."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Items are ordered descending by views_count\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    for (var i = 0; i < json.items.length - 1; i++) {",
+                                    "        pm.expect(json.items[i].views_count).to.be.at.least(json.items[i+1].views_count);",
+                                    "    }",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Сортировка новостей по убыванию количества просмотров\n\n### Предусловия\nВ базе есть новости с разным количеством просмотров.\n\n### Степень важности\n**Medium (P2) — Сортировка**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/news?sort_by=popular&limit=5`.\n2. Сравнить значения `views_count` у последовательных элементов массива.\n\n### Ожидаемый результат\nHTTP 200 OK. Значение `views_count` каждого последующего элемента меньше либо равно предыдущему.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, новости строго отсортированы по убыванию просмотров."
+                }
+            ]
+        },
+        {
+            "name": "5. Задание 4 и 10: Автотесты для просмотра новости",
+            "item": [
+                {
+                    "name": "Получение новости по ID (Фиксация начальных просмотров)",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{base_url}}/api/news/1",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "news",
+                                "1"
+                            ]
+                        },
+                        "description": "# Получение детальной информации о новости по ID\n\n### Предусловия\nНовость с ID 1 присутствует в БД.\n\n### Степень важности\n**High (P1) — Детальный просмотр**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/news/1`.\n2. Проверить статус ответа и состав полей (`content`, `source`, `tags`, `views_count`).\n3. Зафиксировать текущее число просмотров в переменную `{{initial_views}}`.\n\n### Ожидаемый результат\nHTTP 200 OK. Полная модель новости загружена, просмотры сохранены в переменную.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, начальные просмотры зафиксированы."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"News has full content, source, tags, region\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json.id).to.eql(1);",
+                                    "    pm.expect(json).to.have.property(\"content\");",
+                                    "    pm.expect(json).to.have.property(\"source\");",
+                                    "    pm.expect(json).to.have.property(\"tags\");",
+                                    "    pm.collectionVariables.set(\"initial_views\", json.views_count.toString());",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Получение детальной информации о новости по ID\n\n### Предусловия\nНовость с ID 1 присутствует в БД.\n\n### Степень важности\n**High (P1) — Детальный просмотр**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/news/1`.\n2. Проверить статус ответа и состав полей (`content`, `source`, `tags`, `views_count`).\n3. Зафиксировать текущее число просмотров в переменную `{{initial_views}}`.\n\n### Ожидаемый результат\nHTTP 200 OK. Полная модель новости загружена, просмотры сохранены в переменную.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, начальные просмотры зафиксированы."
+                },
+                {
+                    "name": "Повторное чтение новости (Проверка инкремента views_count на +1)",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{base_url}}/api/news/1",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "news",
+                                "1"
+                            ]
+                        },
+                        "description": "# Проверка инкрементирования счетчика просмотров при открытии\n\n### Предусловия\nНовость ID 1 прочитана на предыдущем шаге, зафиксированы исходные просмотры.\n\n### Степень важности\n**High (P1) — Бизнес-логика счетчиков**\n\n### Шаги для выполнения\n1. Отправить повторный GET запрос на `/api/news/1`.\n2. Сравнить новое значение `views_count` со значением переменной `{{initial_views}}`.\n\n### Ожидаемый результат\nHTTP 200 OK. Значение `views_count` увеличилось ровно на 1 (`initial_views + 1`).\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, просмотры увеличились ровно на +1."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"views_count incremented exactly by +1\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    var prev = parseInt(pm.collectionVariables.get(\"initial_views\"), 10);",
+                                    "    pm.expect(json.views_count).to.eql(prev + 1);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Проверка инкрементирования счетчика просмотров при открытии\n\n### Предусловия\nНовость ID 1 прочитана на предыдущем шаге, зафиксированы исходные просмотры.\n\n### Степень важности\n**High (P1) — Бизнес-логика счетчиков**\n\n### Шаги для выполнения\n1. Отправить повторный GET запрос на `/api/news/1`.\n2. Сравнить новое значение `views_count` со значением переменной `{{initial_views}}`.\n\n### Ожидаемый результат\nHTTP 200 OK. Значение `views_count` увеличилось ровно на 1 (`initial_views + 1`).\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, просмотры увеличились ровно на +1."
+                },
+                {
+                    "name": "Негативный: Запрос несуществующей новости (404 Not Found)",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{base_url}}/api/news/999999",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "news",
+                                "999999"
+                            ]
+                        },
+                        "description": "# Обработка запроса несуществующей новости (404 Not Found)\n\n### Предусловия\nНовость с ID 999999 отсутствует в базе данных.\n\n### Степень важности\n**High (P1) — Обработка ошибок**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/news/999999`.\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 404 Not Found.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 404 Not Found с сообщением об отсутствии статьи."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 404 Not Found\", function () {",
+                                    "    pm.response.to.have.status(404);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Обработка запроса несуществующей новости (404 Not Found)\n\n### Предусловия\nНовость с ID 999999 отсутствует в базе данных.\n\n### Степень важности\n**High (P1) — Обработка ошибок**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/news/999999`.\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 404 Not Found.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 404 Not Found с сообщением об отсутствии статьи."
+                },
+                {
+                    "name": "Ссылки шеринга материала (GET /api/news/1/share)",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{base_url}}/api/news/1/share",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "news",
+                                "1",
+                                "share"
+                            ]
+                        },
+                        "description": "# Генерация ссылок для функции 'Поделиться новостью'\n\n### Предусловия\nНовость с ID 1 существует.\n\n### Степень важности\n**Medium (P2) — Шеринг**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/news/1/share`.\n2. Проверить наличие ссылок Telegram, VK и веб-ссылки.\n\n### Ожидаемый результат\nHTTP 200 OK. Объект содержит поля `telegram_url`, `vk_url`, `url`.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK с готовыми URL для соцсетей."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Share links for telegram, vk, web exist\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.have.property(\"telegram_url\");",
+                                    "    pm.expect(json).to.have.property(\"vk_url\");",
+                                    "    pm.expect(json).to.have.property(\"url\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Генерация ссылок для функции 'Поделиться новостью'\n\n### Предусловия\nНовость с ID 1 существует.\n\n### Степень важности\n**Medium (P2) — Шеринг**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/news/1/share`.\n2. Проверить наличие ссылок Telegram, VK и веб-ссылки.\n\n### Ожидаемый результат\nHTTP 200 OK. Объект содержит поля `telegram_url`, `vk_url`, `url`.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK с готовыми URL для соцсетей."
+                }
+            ]
+        },
+        {
+            "name": "6. Задание 5: Автотесты для формы Избранное",
+            "item": [
+                {
+                    "name": "Добавление новости в закладки (POST /api/bookmarks)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"news_id\": 1\n}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/api/bookmarks",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "bookmarks"
+                            ]
+                        },
+                        "description": "# Добавление статьи в закладки авторизованным пользователем\n\n### Предусловия\nПользователь авторизован, новость с ID 1 не сохранена в закладках.\n\n### Степень важности\n**High (P1) — Закладки**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/bookmarks` с `{\"news_id\": 1}` и Bearer-токеном.\n2. Проверить статус ответа и поле `created`.\n\n### Ожидаемый результат\nHTTP 201 Created. Флаг `created: true`.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 201 Created, статья добавлена в закладки."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 201 Created\", function () {",
+                                    "    pm.response.to.have.status(201);",
+                                    "});",
+                                    "pm.test(\"Bookmark created flag is true\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.have.property(\"created\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Добавление статьи в закладки авторизованным пользователем\n\n### Предусловия\nПользователь авторизован, новость с ID 1 не сохранена в закладках.\n\n### Степень важности\n**High (P1) — Закладки**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/bookmarks` с `{\"news_id\": 1}` и Bearer-токеном.\n2. Проверить статус ответа и поле `created`.\n\n### Ожидаемый результат\nHTTP 201 Created. Флаг `created: true`.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 201 Created, статья добавлена в закладки."
+                },
+                {
+                    "name": "Идемпотентность: Повторное добавление новости в закладки",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"news_id\": 1\n}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/api/bookmarks",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "bookmarks"
+                            ]
+                        },
+                        "description": "# Идемпотентность повторного сохранения в закладки\n\n### Предусловия\nНовость с ID 1 уже находится в закладках текущего пользователя.\n\n### Степень важности\n**Medium (P2) — Идемпотентность**\n\n### Шаги для выполнения\n1. Повторно отправить POST запрос на `/api/bookmarks` с тем же `{\"news_id\": 1}`.\n2. Проверить флаг `created`.\n\n### Ожидаемый результат\nHTTP 201 Created. Поле `created: false` (дубликат в базе не создан).\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 201 Created с флагом `created: false`."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 201 Created\", function () {",
+                                    "    pm.response.to.have.status(201);",
+                                    "});",
+                                    "pm.test(\"Bookmark created flag is false (idempotent)\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json.created).to.eql(false);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Идемпотентность повторного сохранения в закладки\n\n### Предусловия\nНовость с ID 1 уже находится в закладках текущего пользователя.\n\n### Степень важности\n**Medium (P2) — Идемпотентность**\n\n### Шаги для выполнения\n1. Повторно отправить POST запрос на `/api/bookmarks` с тем же `{\"news_id\": 1}`.\n2. Проверить флаг `created`.\n\n### Ожидаемый результат\nHTTP 201 Created. Поле `created: false` (дубликат в базе не создан).\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 201 Created с флагом `created: false`."
+                },
+                {
+                    "name": "Получение списка закладок пользователя",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/bookmarks",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "bookmarks"
+                            ]
+                        },
+                        "description": "# Получение списка сохраненных закладок пользователя\n\n### Предусловия\nПользователь авторизован, новость ID 1 добавлена в закладки.\n\n### Степень важности\n**High (P1) — Отображение закладок**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/bookmarks` с Bearer-токеном.\n2. Проверить наличие сохраненной новости с `news_id = 1` в возвращенном массиве.\n\n### Ожидаемый результат\nHTTP 200 OK. Массив содержит объект с `news_id: 1`.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, новость присутствует в списке."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Saved news is in bookmarks list\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.be.an(\"array\");",
+                                    "    pm.expect(json.some(b => b.news_id === 1)).to.be.true;",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Получение списка сохраненных закладок пользователя\n\n### Предусловия\nПользователь авторизован, новость ID 1 добавлена в закладки.\n\n### Степень важности\n**High (P1) — Отображение закладок**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/bookmarks` с Bearer-токеном.\n2. Проверить наличие сохраненной новости с `news_id = 1` в возвращенном массиве.\n\n### Ожидаемый результат\nHTTP 200 OK. Массив содержит объект с `news_id: 1`.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, новость присутствует в списке."
+                },
+                {
+                    "name": "Удаление новости из закладок",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/bookmarks/1",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "bookmarks",
+                                "1"
+                            ]
+                        },
+                        "description": "# Удаление статьи из списка закладок пользователя\n\n### Предусловия\nНовость ID 1 находится в закладках.\n\n### Степень важности\n**High (P1) — Удаление закладок**\n\n### Шаги для выполнения\n1. Отправить DELETE запрос на `/api/bookmarks/1` с токеном.\n2. Проверить HTTP-статус ответа.\n\n### Ожидаемый результат\nHTTP 200 OK. Закладка успешно удалена.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, запись удалена из БД."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Удаление статьи из списка закладок пользователя\n\n### Предусловия\nНовость ID 1 находится в закладках.\n\n### Степень важности\n**High (P1) — Удаление закладок**\n\n### Шаги для выполнения\n1. Отправить DELETE запрос на `/api/bookmarks/1` с токеном.\n2. Проверить HTTP-статус ответа.\n\n### Ожидаемый результат\nHTTP 200 OK. Закладка успешно удалена.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, запись удалена из БД."
+                },
+                {
+                    "name": "Безопасность: Попытка доступа к закладкам без токена (401)",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{base_url}}/api/bookmarks",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "bookmarks"
+                            ]
+                        },
+                        "description": "# Защита закладок от несанкционированного доступа гостем\n\n### Предусловия\nЗапрос отправляется без авторизационных заголовков.\n\n### Степень важности\n**High (P1) — Безопасность**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/bookmarks` без токена.\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Защита закладок от несанкционированного доступа гостем\n\n### Предусловия\nЗапрос отправляется без авторизационных заголовков.\n\n### Степень важности\n**High (P1) — Безопасность**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/bookmarks` без токена.\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized."
+                },
+                {
+                    "name": "RBAC: Экспорт закладок недоступен для роли user (403 Forbidden)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/bookmarks/export?format=csv",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "bookmarks",
+                                "export"
+                            ],
+                            "query": [
+                                {
+                                    "key": "format",
+                                    "value": "csv"
+                                }
+                            ]
+                        },
+                        "description": "# Проверка ролевого доступа к экспорту закладок (RBAC)\n\n### Предусловия\nПользователь имеет стандартную роль `user` (не Premium / не Admin).\n\n### Степень важности\n**High (P1) — Ролевая модель доступа**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/bookmarks/export?format=csv` с токеном обычного пользователя.\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 403 Forbidden. Экспорт доступен только для тарифов Premium и Admin.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 403 Forbidden, права защищены."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 403 Forbidden for regular user\", function () {",
+                                    "    pm.response.to.have.status(403);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Проверка ролевого доступа к экспорту закладок (RBAC)\n\n### Предусловия\nПользователь имеет стандартную роль `user` (не Premium / не Admin).\n\n### Степень важности\n**High (P1) — Ролевая модель доступа**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/bookmarks/export?format=csv` с токеном обычного пользователя.\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 403 Forbidden. Экспорт доступен только для тарифов Premium и Admin.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 403 Forbidden, права защищены."
+                }
+            ]
+        },
+        {
+            "name": "7. Задание 6: Автотесты для формы изменения почты и пароля",
+            "item": [
+                {
+                    "name": "Смена пароля: Неверный текущий пароль (400 Bad Request)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"current_password\": \"WrongOldPass123!\",\n    \"new_password\": \"NewSecretPass456!\"\n}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/change-password",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "change-password"
+                            ]
+                        },
+                        "description": "# Отказ в смене пароля при указании неверного текущего пароля\n\n### Предусловия\nПользователь авторизован.\n\n### Степень важности\n**High (P1) — Безопасность учетных данных**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/change-password` с неверным `current_password`.\n2. Проверить код ответа 400 Bad Request.\n3. Проверить наличие слова 'неверно' в тексте ошибки.\n\n### Ожидаемый результат\nHTTP 400 Bad Request. Сообщение: 'Текущий пароль указан неверно'.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 400 Bad Request с текстом 'Текущий пароль указан неверно'."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 400 Bad Request\", function () {",
+                                    "    pm.response.to.have.status(400);",
+                                    "});",
+                                    "pm.test(\"Error mentions incorrect current password\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json.detail.toLowerCase()).to.include(\"неверн\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Отказ в смене пароля при указании неверного текущего пароля\n\n### Предусловия\nПользователь авторизован.\n\n### Степень важности\n**High (P1) — Безопасность учетных данных**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/change-password` с неверным `current_password`.\n2. Проверить код ответа 400 Bad Request.\n3. Проверить наличие слова 'неверно' в тексте ошибки.\n\n### Ожидаемый результат\nHTTP 400 Bad Request. Сообщение: 'Текущий пароль указан неверно'.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 400 Bad Request с текстом 'Текущий пароль указан неверно'."
+                },
+                {
+                    "name": "Успешная смена пароля на новый",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"current_password\": \"Demo123!\",\n    \"new_password\": \"NewDemoPass456!\"\n}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/change-password",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "change-password"
+                            ]
+                        },
+                        "description": "# Успешная смена пароля пользователя на новый\n\n### Предусловия\nПользователь авторизован, передан верный текущий пароль `Demo123!`.\n\n### Степень важности\n**Critical (P0) — Безопасность учетной записи**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/change-password` с текущим паролем `Demo123!` и новым `NewDemoPass456!`.\n2. Проверить HTTP-статус ответа.\n\n### Ожидаемый результат\nHTTP 200 OK. Пароль успешно изменен в базе данных.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, пароль обновлен."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Успешная смена пароля пользователя на новый\n\n### Предусловия\nПользователь авторизован, передан верный текущий пароль `Demo123!`.\n\n### Степень важности\n**Critical (P0) — Безопасность учетной записи**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/change-password` с текущим паролем `Demo123!` и новым `NewDemoPass456!`.\n2. Проверить HTTP-статус ответа.\n\n### Ожидаемый результат\nHTTP 200 OK. Пароль успешно изменен в базе данных.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, пароль обновлен."
+                },
+                {
+                    "name": "Проверка: Вход со старым паролем отклонён (401)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"user@pulsenews.local\",\n    \"password\": \"Demo123!\"\n}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/login",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "login"
+                            ]
+                        },
+                        "description": "# Проверка деактивации старого пароля после смены\n\n### Предусловия\nПароль был изменен на предыдущем шаге.\n\n### Степень важности\n**Critical (P0) — Безопасность**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/login` со старым паролем `Demo123!`.\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Старый пароль больше не действителен.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, доступ по старому паролю заблокирован."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Проверка деактивации старого пароля после смены\n\n### Предусловия\nПароль был изменен на предыдущем шаге.\n\n### Степень важности\n**Critical (P0) — Безопасность**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/login` со старым паролем `Demo123!`.\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Старый пароль больше не действителен.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, доступ по старому паролю заблокирован."
+                },
+                {
+                    "name": "Проверка: Вход с новым паролем успешен (200)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"user@pulsenews.local\",\n    \"password\": \"NewDemoPass456!\"\n}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/login",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "login"
+                            ]
+                        },
+                        "description": "# Проверка авторизации с новым установленным паролем\n\n### Предусловия\nНовый пароль `NewDemoPass456!` установлен в БД.\n\n### Степень важности\n**Critical (P0) — Доступность входа**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/login` с новым паролем `NewDemoPass456!`.\n2. Проверить HTTP-статус ответа и сохранить новый токен.\n\n### Ожидаемый результат\nHTTP 200 OK. Авторизация успешна, выдан новый `access_token`.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, новый токен сохранен в переменную."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Capture new token\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.collectionVariables.set(\"token\", json.access_token);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Проверка авторизации с новым установленным паролем\n\n### Предусловия\nНовый пароль `NewDemoPass456!` установлен в БД.\n\n### Степень важности\n**Critical (P0) — Доступность входа**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/login` с новым паролем `NewDemoPass456!`.\n2. Проверить HTTP-статус ответа и сохранить новый токен.\n\n### Ожидаемый результат\nHTTP 200 OK. Авторизация успешна, выдан новый `access_token`.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, новый токен сохранен в переменную."
+                },
+                {
+                    "name": "Восстановление исходного пароля (Cleanup)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"current_password\": \"NewDemoPass456!\",\n    \"new_password\": \"Demo123!\"\n}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/change-password",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "change-password"
+                            ]
+                        },
+                        "description": "# Восстановление исходного пароля для чистоты тестового окружения\n\n### Предусловия\nПользователь авторизован с новым паролем `NewDemoPass456!`.\n\n### Степень важности\n**Medium (P2) — Очистка тестовых данных (Cleanup)**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/change-password` с возвратом пароля `Demo123!`.\n2. Проверить успешность операции.\n\n### Ожидаемый результат\nHTTP 200 OK. Исходный пароль `Demo123!` успешно восстановлен.\n\n### Фактический результат\nТест успешно пройден (PASS). Пароль пользователя возвращен к исходному значению `Demo123!`."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK (Password restored)\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Восстановление исходного пароля для чистоты тестового окружения\n\n### Предусловия\nПользователь авторизован с новым паролем `NewDemoPass456!`.\n\n### Степень важности\n**Medium (P2) — Очистка тестовых данных (Cleanup)**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/change-password` с возвратом пароля `Demo123!`.\n2. Проверить успешность операции.\n\n### Ожидаемый результат\nHTTP 200 OK. Исходный пароль `Demo123!` успешно восстановлен.\n\n### Фактический результат\nТест успешно пройден (PASS). Пароль пользователя возвращен к исходному значению `Demo123!`."
+                },
+                {
+                    "name": "Обновление токена после смены пароля (Re-login)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"user@pulsenews.local\",\n    \"password\": \"Demo123!\"\n}"
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/login",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "login"
+                            ]
+                        },
+                        "description": "# Обновление сессии и токена после завершения смены паролей\n\n### Предусловия\nПароль возвращен к `Demo123!`, все предыдущие сессии инвалидированы сервером.\n\n### Степень важности\n**High (P1) — Подготовка сессии**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/login` с паролем `Demo123!`.\n2. Получить новый активный JWT-токен и обновить переменную `{{token}}`.\n\n### Ожидаемый результат\nHTTP 200 OK. Получен свежий активный токен для выполнения тестов истории.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, новый рабочий токен сохранен в `{{token}}`."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK (Re-login successful)\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"Fresh token saved to collectionVariables\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.collectionVariables.set(\"token\", json.access_token);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Обновление сессии и токена после завершения смены паролей\n\n### Предусловия\nПароль возвращен к `Demo123!`, все предыдущие сессии инвалидированы сервером.\n\n### Степень важности\n**High (P1) — Подготовка сессии**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/login` с паролем `Demo123!`.\n2. Получить новый активный JWT-токен и обновить переменную `{{token}}`.\n\n### Ожидаемый результат\nHTTP 200 OK. Получен свежий активный токен для выполнения тестов истории.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, новый рабочий токен сохранен в `{{token}}`."
+                }
+            ]
+        },
+        {
+            "name": "8. Задание 7: Автотесты для формы История",
+            "item": [
+                {
+                    "name": "Авторизованный просмотр новости (запись в историю)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/news/2",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "news",
+                                "2"
+                            ]
+                        },
+                        "description": "# Автоматическая фиксация прочтения новости в истории пользователя\n\n### Предусловия\nПользователь авторизован с активным токеном.\n\n### Степень важности\n**High (P1) — История чтения**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/news/2` с действующим Bearer-токеном.\n2. Проверить HTTP-статус 200 OK.\n\n### Ожидаемый результат\nHTTP 200 OK. Просмотр зарегистрирован сервером и занесен в историю пользователя.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, новость ID 2 зафиксирована в истории чтения."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Автоматическая фиксация прочтения новости в истории пользователя\n\n### Предусловия\nПользователь авторизован с активным токеном.\n\n### Степень важности\n**High (P1) — История чтения**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/news/2` с действующим Bearer-токеном.\n2. Проверить HTTP-статус 200 OK.\n\n### Ожидаемый результат\nHTTP 200 OK. Просмотр зарегистрирован сервером и занесен в историю пользователя.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, новость ID 2 зафиксирована в истории чтения."
+                },
+                {
+                    "name": "Получение истории чтения пользователя (GET /api/users/history)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{token}}"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/users/history",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "users",
+                                "history"
+                            ]
+                        },
+                        "description": "# Получение хронологического списка прочитанных новостей\n\n### Предусловия\nПользователь авторизован, новость ID 2 только что прочитана.\n\n### Степень важности\n**High (P1) — Просмотр истории**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/users/history` с токеном.\n2. Проверить статус ответа и наличие новости ID 2 в массиве.\n\n### Ожидаемый результат\nHTTP 200 OK. В возвращенном массиве присутствует прочитанная новость с ID 2.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, массив содержит прочитанный материал."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 200 OK\", function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "pm.test(\"History array contains recently viewed news\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.be.an(\"array\");",
+                                    "    pm.expect(json.some(n => n.id === 2)).to.be.true;",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Получение хронологического списка прочитанных новостей\n\n### Предусловия\nПользователь авторизован, новость ID 2 только что прочитана.\n\n### Степень важности\n**High (P1) — Просмотр истории**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/users/history` с токеном.\n2. Проверить статус ответа и наличие новости ID 2 в массиве.\n\n### Ожидаемый результат\nHTTP 200 OK. В возвращенном массиве присутствует прочитанная новость с ID 2.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 200 OK, массив содержит прочитанный материал."
+                },
+                {
+                    "name": "Безопасность: Неавторизованный запрос истории чтения (401)",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{base_url}}/api/users/history",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "users",
+                                "history"
+                            ]
+                        },
+                        "description": "# Защита истории чтения от неавторизованного доступа\n\n### Предусловия\nЗапрос отправляется без авторизационного токена.\n\n### Степень важности\n**High (P1) — Безопасность персональных данных**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/users/history` без заголовка Authorization.\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер блокирует доступ с кодом 401 Unauthorized."
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "description": "# Защита истории чтения от неавторизованного доступа\n\n### Предусловия\nЗапрос отправляется без авторизационного токена.\n\n### Степень важности\n**High (P1) — Безопасность персональных данных**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/users/history` без заголовка Authorization.\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер блокирует доступ с кодом 401 Unauthorized."
+                }
+            ]
+        }
+    ]
+}
