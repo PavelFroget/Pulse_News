@@ -176,11 +176,11 @@ export default function AdminPage() {
   }
 
   const removeSource = async (source) => {
-    if (!window.confirm(`Удалить источник «${source.name}»?`)) return
+    if (!window.confirm(`Удалить источник «${source.name}»? Все связанные с ним материалы также будут удалены.`)) return
     setBusy(`delete-${source.id}`)
     try {
-      await api(`/sources/${source.id}`, { method: 'DELETE' })
-      notify('Источник удалён')
+      await api(`/sources/${source.id}?cascade=true`, { method: 'DELETE' })
+      notify(`Источник «${source.name}» и его материалы успешно удалены`)
       await load()
     } catch (err) {
       setError(err.message)

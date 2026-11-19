@@ -11,6 +11,7 @@ services:
       SECRET_KEY: ${SECRET_KEY:-pulsenews-compose-secret-change-me-2026}
       SEED_ON_START: "true"
       ENABLE_SCHEDULER: "true"
+      ENABLE_TELEGRAM_PARSING: ${ENABLE_TELEGRAM_PARSING:-false}
       DEMO_MODE: "true"
       CORS_ORIGINS: "*"
       ACCESS_TOKEN_EXPIRE_MINUTES: "60"

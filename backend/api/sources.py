@@ -50,12 +50,27 @@ def update_source(source_id: int, payload: SourceUpdate, db: Session = Depends(g
 
 
 @router.delete("/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_source(source_id: int, db: Session = Depends(get_db), _=Depends(require_admin)):
+def delete_source(
+    source_id: int,
+    cascade: bool = True,
+    db: Session = Depends(get_db),
+    _=Depends(require_admin),
+):
     source = db.query(Source).filter(Source.id == source_id).first()
     if not source:
         raise HTTPException(status_code=404, detail="Источник не найден")
-    if db.query(News).filter(News.source_id == source_id).count():
-        raise HTTPException(status_code=409, detail="Нельзя удалить источник, у которого есть новости")
+
+    news_items = db.query(News).filter(News.source_id == source_id).all()
+    if news_items:
+        if not cascade:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Нельзя удалить источник: у него есть {len(news_items)} материалов. Включите каскадное удаление.",
+            )
+        for item in news_items:
+            db.delete(item)
+        db.flush()
+
     db.delete(source)
     db.commit()
 

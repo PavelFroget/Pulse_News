@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.api import admin, auth, bookmarks, categories, languages, ml, news, regions, sources, tags, users
+from backend.api import admin, auth, bookmarks, categories, languages, ml, news, parser, regions, sources, tags, users
 from backend.app.config import settings
 from backend.db.database import SessionLocal, init_db
 from backend.db.models import Category, News, Source, Tag, User
@@ -75,6 +75,7 @@ for router in (
     users.router,
     admin.router,
     ml.router,
+    parser.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)
 

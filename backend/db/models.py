@@ -176,6 +176,7 @@ class News(Base):
     title = Column(String(500), nullable=False, index=True)
     content = Column(Text, nullable=True)
     snippet = Column(String(600), nullable=True)
+    image_url = Column(String(1000), nullable=True)
     original_url = Column(String(1000), nullable=False)
     content_hash = Column(String(64), unique=True, index=True, nullable=False)
     published_at = Column(DateTime, nullable=False, index=True)
