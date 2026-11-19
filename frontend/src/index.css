@@ -399,7 +399,16 @@
 
   /* hard link */
   .link-brut {
-    @apply text-fog underline decoration-line2 decoration-1 underline-offset-4 transition hover:text-acid hover:decoration-acid;
+    @apply text-fog underline decoration-line2 decoration-1 underline-offset-4 transition;
+  }
+  .link-brut:hover,
+  .link-brut:focus-visible,
+  .link-brut:active {
+    color: #d5ff32;
+    text-decoration-color: #d5ff32;
+  }
+  .link-brut-disabled {
+    @apply inline-flex cursor-not-allowed items-center text-dim no-underline opacity-80;
   }
 
   /* section index marker: 01 / 02 ... */
