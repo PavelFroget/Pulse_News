@@ -1,4 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Link } from 'react-router-dom'
+import { AboutContent, ManifestContent } from './InfoContent'
 import { ChevronDown, Close } from './Icons'
 
 const ASCII_LOGO = String.raw`
@@ -14,6 +17,118 @@ const ASCII_LOGO = String.raw`
 
 const MARQUEE = 'PULSENEWS /// ЦИФРОВОЙ ПУЛЬС /// NO NOISE — ONLY SIGNAL /// '
 
+const INFO_MODALS = {
+  about: {
+    title: 'about://service [ О СЕРВИСЕ ]',
+    href: '/about',
+    Content: AboutContent,
+  },
+  manifest: {
+    title: 'manifesto://truth [ МАНИФЕСТ ]',
+    href: '/manifest',
+    Content: ManifestContent,
+  },
+}
+
+const SECTIONS = {
+  company: {
+    title: 'nav://компания',
+    label: 'Компания',
+  },
+  contact: {
+    title: 'nav://как_связаться',
+    label: 'Как связаться',
+  },
+  subscription: {
+    title: 'nav://подписка',
+    label: 'Подписка',
+  },
+  terms: {
+    title: 'nav://условия',
+    label: 'Условия пользования',
+  },
+}
+
+const EXTERNAL_PROPS = {
+  target: '_blank',
+  rel: 'noopener noreferrer',
+}
+
+function Arrow() {
+  return (
+    <span aria-hidden="true" className="mr-1 text-acid/70">
+      &gt;&gt;
+    </span>
+  )
+}
+
+function ExternalLink({ href, label, children }) {
+  return (
+    <a
+      href={href}
+      {...EXTERNAL_PROPS}
+      aria-label={`${label} (откроется в новой вкладке)`}
+      className="link-brut inline-flex items-center gap-1"
+    >
+      <Arrow />
+      {children}
+      <span aria-hidden="true" className="text-[9px] text-acid/60">
+        ↗
+      </span>
+    </a>
+  )
+}
+
+function DisabledItem({ children, note = 'скоро' }) {
+  return (
+    <li>
+      <span
+        aria-disabled="true"
+        title="Функция пока недоступна"
+        className="link-brut-disabled"
+      >
+        <span aria-hidden="true" className="mr-1 text-acid/30">
+          &gt;&gt;
+        </span>
+        {children}
+        <span className="ml-1.5 text-[9px] uppercase tracking-[0.18em] text-dim">
+          [{note}]
+        </span>
+      </span>
+    </li>
+  )
+}
+
+function FooterSection({ sectionKey, openSections, toggleSection, children }) {
+  const section = SECTIONS[sectionKey]
+  const isOpen = openSections[sectionKey]
+  const listId = `footer-${sectionKey}-list`
+
+  return (
+    <section aria-label={section.label}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="tech-acid font-bold">{section.title}</p>
+        <button
+          type="button"
+          onClick={() => toggleSection(sectionKey)}
+          className="p-1 text-dim transition hover:text-acid lg:hidden"
+          aria-expanded={isOpen}
+          aria-controls={listId}
+          aria-label={`${isOpen ? 'Свернуть' : 'Развернуть'} раздел «${section.label}»`}
+        >
+          <ChevronDown className={`h-4 w-4 transition ${isOpen ? 'rotate-180' : ''}`} />
+        </button>
+      </div>
+      <ul
+        id={listId}
+        className={`mt-3 space-y-2 font-mono text-xs ${isOpen ? 'block' : 'hidden lg:block'}`}
+      >
+        {children}
+      </ul>
+    </section>
+  )
+}
+
 export default function Footer() {
   const [openSections, setOpenSections] = useState({
     company: false,
@@ -22,64 +137,65 @@ export default function Footer() {
     terms: false,
   })
 
-  const [modal, setModal] = useState({ open: false, title: '', content: null })
+  const [modal, setModal] = useState(null)
+  const closeButtonRef = useRef(null)
+  const lastFocusedRef = useRef(null)
 
   const toggleSection = (key) => {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }))
   }
 
-  const openAboutModal = () => {
-    setModal({
-      open: true,
-      title: 'about://service [ О СЕРВИСЕ ]',
-      content: (
-        <div className="space-y-4 font-mono text-xs leading-6 text-slate-700">
-          <p className="font-bold text-sm text-ink uppercase tracking-wide">PulseNews — Цифровой агрегатор новостей</p>
-          <p>
-            PulseNews собирает материалы из множества источников в реальном времени,
-            устраняет дубликаты, группирует материалы по сюжетным кластерам и формирует
-            чистый информационный сигнал без рекламы и навязчивого шума.
-          </p>
-          <div className="border-l-2 border-acid bg-panel2 p-3 text-fog">
-            «Главная цель — предоставить читателю проверенные факты и максимальную прозрачность источников».
-          </div>
-          <p className="tech normal-case tracking-normal">
-            система работает автоматически: сбор по расписанию · дедупликация · анализ тональности
-          </p>
-        </div>
-      ),
-    })
+  const openModal = (type) => {
+    lastFocusedRef.current = document.activeElement
+    setModal(type)
   }
 
-  const openManifestModal = () => {
-    setModal({
-      open: true,
-      title: 'manifesto://truth [ МАНИФЕСТ ]',
-      content: (
-        <div className="space-y-4 font-mono text-xs leading-6 text-slate-700">
-          <p className="font-bold text-sm text-ink uppercase tracking-wide">Манифест чистого сигнала</p>
-          <div className="space-y-2.5">
-            <p>
-              <span className="font-bold text-acid mr-1.5">[01]</span>
-              <strong className="text-ink">Ноль информационного мусора:</strong> новости без кликбейта, эмоционального давления и манипуляций.
-            </p>
-            <p>
-              <span className="font-bold text-acid mr-1.5">[02]</span>
-              <strong className="text-ink">Прозрачность источников:</strong> прямые ссылки на первоисточники, рейтинги доверия и открытость алгоритмов.
-            </p>
-            <p>
-              <span className="font-bold text-acid mr-1.5">[03]</span>
-              <strong className="text-ink">Контроль у читателя:</strong> вы сами выбираете свои любимые теги и скрываете нежелательные источники.
-            </p>
-            <p>
-              <span className="font-bold text-acid mr-1.5">[04]</span>
-              <strong className="text-ink">Скорость и лаконичность:</strong> факты без воды, оперативное информирование в удобном формате.
-            </p>
-          </div>
-        </div>
-      ),
-    })
+  const closeModal = () => {
+    setModal(null)
+    if (lastFocusedRef.current && typeof lastFocusedRef.current.focus === 'function') {
+      lastFocusedRef.current.focus()
+    }
   }
+
+  const closeModalForNavigation = () => {
+    setModal(null)
+  }
+
+  const handleInfoLinkClick = (type) => (event) => {
+    // Оставляем стандартное поведение для Ctrl/Cmd/Shift-клика и средней кнопки:
+    // пользователь сможет открыть полную страницу в новой вкладке.
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+    event.preventDefault()
+    openModal(type)
+  }
+
+  useEffect(() => {
+    if (!modal) return
+
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setModal(null)
+        if (lastFocusedRef.current && typeof lastFocusedRef.current.focus === 'function') {
+          lastFocusedRef.current.focus()
+        }
+      }
+    }
+
+    document.addEventListener('keydown', onKeyDown)
+    const focusTimer = window.setTimeout(() => closeButtonRef.current?.focus(), 0)
+
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = previousOverflow
+      window.clearTimeout(focusTimer)
+    }
+  }, [modal])
+
+  const modalConfig = modal ? INFO_MODALS[modal] : null
+  const ModalContent = modalConfig?.Content
 
   const marqueeRow = (
     <span className="flex shrink-0 items-center" aria-hidden="true">
@@ -100,10 +216,10 @@ export default function Footer() {
       </div>
 
       <div className="container-page py-12">
-        {/* Main 5-column grid: 1.5fr Brand Info + 4 Navigation Columns */}
+        {/* Main 5-column grid: Brand Info + 4 Navigation Columns */}
         <div className="grid gap-8 lg:grid-cols-5">
           {/* Brand & Mission column */}
-          <div className="lg:col-span-1.5">
+          <div className="lg:col-span-1">
             <p className="tech-acid">sys://about</p>
             <h2 className="mt-2 font-display text-3xl font-bold uppercase leading-[0.95] tracking-tight text-ink">
               Собираем <span className="text-acid">сигнал</span>.<br />
@@ -112,116 +228,120 @@ export default function Footer() {
             <p className="mt-3 max-w-sm font-mono text-xs leading-6 text-fog">
               Автоматический агрегатор новостей: сюжетные кластеры и персонализация ленты без информационного мусора.
             </p>
-            <pre className="ascii mt-5 text-[9px] text-acid/70 select-none hidden sm:block" aria-hidden="true">
+            <pre className="ascii mt-5 hidden select-none text-[9px] text-acid/70 sm:block" aria-hidden="true">
               {ASCII_LOGO}
             </pre>
           </div>
 
           {/* 1. Компания */}
-          <div className="border-t border-line lg:border-t-0 pt-4 lg:pt-0">
-            <button
-              type="button"
-              onClick={() => toggleSection('company')}
-              className="flex w-full items-center justify-between text-left lg:pointer-events-none"
+          <div className="border-t border-line pt-4 lg:border-t-0 lg:pt-0">
+            <FooterSection
+              sectionKey="company"
+              openSections={openSections}
+              toggleSection={toggleSection}
             >
-              <p className="tech-acid font-bold">nav://компания</p>
-              <ChevronDown className={`h-4 w-4 text-dim transition lg:hidden ${openSections.company ? 'rotate-180' : ''}`} />
-            </button>
-            <ul className={`mt-3 space-y-2 font-mono text-xs text-slate-600 ${openSections.company ? 'block' : 'hidden lg:block'}`}>
               <li>
-                <button
-                  type="button"
-                  onClick={openAboutModal}
-                  className="link-brut text-left cursor-pointer"
+                <Link
+                  to="/about"
+                  onClick={handleInfoLinkClick('about')}
+                  className="link-brut"
+                  aria-haspopup="dialog"
                 >
-                  <span aria-hidden="true" className="mr-1 text-acid/70">&gt;&gt;</span>О сервисе
-                </button>
+                  <Arrow />О сервисе
+                </Link>
               </li>
               <li>
-                <button
-                  type="button"
-                  onClick={openManifestModal}
-                  className="link-brut text-left cursor-pointer"
+                <Link
+                  to="/manifest"
+                  onClick={handleInfoLinkClick('manifest')}
+                  className="link-brut"
+                  aria-haspopup="dialog"
                 >
-                  <span aria-hidden="true" className="mr-1 text-acid/70">&gt;&gt;</span>Манифест
-                </button>
+                  <Arrow />Манифест
+                </Link>
               </li>
-            </ul>
+            </FooterSection>
           </div>
 
           {/* 2. Как связаться */}
-          <div className="border-t border-line lg:border-t-0 pt-4 lg:pt-0">
-            <button
-              type="button"
-              onClick={() => toggleSection('contact')}
-              className="flex w-full items-center justify-between text-left lg:pointer-events-none"
+          <div className="border-t border-line pt-4 lg:border-t-0 lg:pt-0">
+            <FooterSection
+              sectionKey="contact"
+              openSections={openSections}
+              toggleSection={toggleSection}
             >
-              <p className="tech-acid font-bold">nav://как_связаться</p>
-              <ChevronDown className={`h-4 w-4 text-dim transition lg:hidden ${openSections.contact ? 'rotate-180' : ''}`} />
-            </button>
-            <ul className={`mt-3 space-y-2 font-mono text-xs text-fog ${openSections.contact ? 'block' : 'hidden lg:block'}`}>
               <li>
-                <span className="select-none"><span aria-hidden="true" className="mr-1 text-acid/50">&gt;&gt;</span>Telegram-канал</span>
+                <ExternalLink href="https://t.me/pulsenews" label="Telegram-канал PulseNews">
+                  Telegram-канал
+                </ExternalLink>
               </li>
               <li>
-                <span className="select-none"><span aria-hidden="true" className="mr-1 text-acid/50">&gt;&gt;</span>Служба поддержки</span>
+                <a
+                  href="mailto:support@pulsenews.local"
+                  className="link-brut"
+                  aria-label="Написать в службу поддержки"
+                >
+                  <Arrow />Служба поддержки
+                </a>
               </li>
               <li>
-                <span className="select-none"><span aria-hidden="true" className="mr-1 text-acid/50">&gt;&gt;</span>Для СМИ и партнёров</span>
+                <a
+                  href="mailto:press@pulsenews.local"
+                  className="link-brut"
+                  aria-label="Написать в отдел по работе со СМИ и партнёрами"
+                >
+                  <Arrow />Для СМИ и партнёров
+                </a>
               </li>
               <li>
-                <span className="select-none"><span aria-hidden="true" className="mr-1 text-acid/50">&gt;&gt;</span>Обратная связь</span>
+                <Link to="/contacts" className="link-brut">
+                  <Arrow />Обратная связь
+                </Link>
               </li>
-            </ul>
+            </FooterSection>
           </div>
 
           {/* 3. Подписка */}
-          <div className="border-t border-line lg:border-t-0 pt-4 lg:pt-0">
-            <button
-              type="button"
-              onClick={() => toggleSection('subscription')}
-              className="flex w-full items-center justify-between text-left lg:pointer-events-none"
+          <div className="border-t border-line pt-4 lg:border-t-0 lg:pt-0">
+            <FooterSection
+              sectionKey="subscription"
+              openSections={openSections}
+              toggleSection={toggleSection}
             >
-              <p className="tech-acid font-bold">nav://подписка</p>
-              <ChevronDown className={`h-4 w-4 text-dim transition lg:hidden ${openSections.subscription ? 'rotate-180' : ''}`} />
-            </button>
-            <ul className={`mt-3 space-y-2 font-mono text-xs text-fog ${openSections.subscription ? 'block' : 'hidden lg:block'}`}>
-              <li>
-                <span className="select-none"><span aria-hidden="true" className="mr-1 text-acid/50">&gt;&gt;</span>Тариф Premium</span>
-              </li>
-              <li>
-                <span className="select-none"><span aria-hidden="true" className="mr-1 text-acid/50">&gt;&gt;</span>Экспорт в CSV/JSON</span>
-              </li>
-              <li>
-                <span className="select-none"><span aria-hidden="true" className="mr-1 text-acid/50">&gt;&gt;</span>Отключение рекламы</span>
-              </li>
-            </ul>
+              <DisabledItem>Тариф Premium</DisabledItem>
+              <DisabledItem>Экспорт в CSV/JSON</DisabledItem>
+              <DisabledItem>Отключение рекламы</DisabledItem>
+            </FooterSection>
           </div>
 
           {/* 4. Условия пользования */}
-          <div className="border-t border-line lg:border-t-0 pt-4 lg:pt-0">
-            <button
-              type="button"
-              onClick={() => toggleSection('terms')}
-              className="flex w-full items-center justify-between text-left lg:pointer-events-none"
+          <div className="border-t border-line pt-4 lg:border-t-0 lg:pt-0">
+            <FooterSection
+              sectionKey="terms"
+              openSections={openSections}
+              toggleSection={toggleSection}
             >
-              <p className="tech-acid font-bold">nav://условия</p>
-              <ChevronDown className={`h-4 w-4 text-dim transition lg:hidden ${openSections.terms ? 'rotate-180' : ''}`} />
-            </button>
-            <ul className={`mt-3 space-y-2 font-mono text-xs text-fog ${openSections.terms ? 'block' : 'hidden lg:block'}`}>
               <li>
-                <span className="select-none"><span aria-hidden="true" className="mr-1 text-acid/50">&gt;&gt;</span>Политика конфиденциальности</span>
+                <Link to="/privacy" className="link-brut">
+                  <Arrow />Политика конфиденциальности
+                </Link>
               </li>
               <li>
-                <span className="select-none"><span aria-hidden="true" className="mr-1 text-acid/50">&gt;&gt;</span>Правила обработки данных</span>
+                <Link to="/data-policy" className="link-brut">
+                  <Arrow />Правила обработки данных
+                </Link>
               </li>
               <li>
-                <span className="select-none"><span aria-hidden="true" className="mr-1 text-acid/50">&gt;&gt;</span>Правовая информация</span>
+                <Link to="/legal" className="link-brut">
+                  <Arrow />Правовая информация
+                </Link>
               </li>
               <li>
-                <span className="select-none"><span aria-hidden="true" className="mr-1 text-acid/50">&gt;&gt;</span>Пользовательское соглашение</span>
+                <Link to="/terms" className="link-brut">
+                  <Arrow />Пользовательское соглашение
+                </Link>
               </li>
-            </ul>
+            </FooterSection>
           </div>
         </div>
       </div>
@@ -247,32 +367,46 @@ export default function Footer() {
       </div>
 
       {/* Info Modal for "О сервисе" and "Манифест" */}
-      {modal.open && (
+      {modalConfig && createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
-          onClick={() => setModal({ open: false, title: '', content: null })}
+          className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-sm"
+          onClick={closeModal}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="footer-info-modal-title"
         >
           <div
-            className="terminal w-full max-w-lg animate-in fade-in zoom-in-95 duration-150"
-            onClick={(e) => e.stopPropagation()}
+            className="terminal w-full max-w-lg animate-fade-up"
+            onClick={(event) => event.stopPropagation()}
           >
             <div className="terminal-head">
-              <span className="terminal-title">{modal.title}</span>
+              <span id="footer-info-modal-title" className="terminal-title">
+                {modalConfig.title}
+              </span>
               <button
+                ref={closeButtonRef}
                 type="button"
-                onClick={() => setModal({ open: false, title: '', content: null })}
-                className="text-dim hover:text-danger ml-auto text-sm"
+                onClick={closeModal}
+                className="ml-auto text-sm text-dim transition hover:text-danger"
+                aria-label="Закрыть окно"
                 title="Закрыть"
               >
-                ✕
+                <Close className="h-4 w-4" />
               </button>
             </div>
-            <div className="p-6">
-              {modal.content}
-              <div className="mt-6 flex justify-end">
+            <div className="max-h-[70vh] overflow-y-auto p-6">
+              <ModalContent />
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+                <Link
+                  to={modalConfig.href}
+                  onClick={closeModalForNavigation}
+                  className="link-brut text-xs"
+                >
+                  Открыть полную страницу <span aria-hidden="true">→</span>
+                </Link>
                 <button
                   type="button"
-                  onClick={() => setModal({ open: false, title: '', content: null })}
+                  onClick={closeModal}
                   className="btn-secondary btn-sm"
                 >
                   <Close className="h-3.5 w-3.5" /> Закрыть
@@ -280,7 +414,8 @@ export default function Footer() {
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </footer>
   )

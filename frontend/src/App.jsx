@@ -2,12 +2,16 @@ import { useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
+import AboutPage from './pages/AboutPage'
 import AdminPage from './pages/AdminPage'
 import AuthPage from './pages/AuthPage'
 import BookmarksPage from './pages/BookmarksPage'
+import ContactsPage from './pages/ContactsPage'
 import ForbiddenPage from './pages/ForbiddenPage'
 import HistoryPage from './pages/HistoryPage'
 import HomePage from './pages/HomePage'
+import LegalPage from './pages/LegalPage'
+import ManifestPage from './pages/ManifestPage'
 import NewsDetailPage from './pages/NewsDetailPage'
 import NotFoundPage from './pages/NotFoundPage'
 import ProfilePage from './pages/ProfilePage'
@@ -29,6 +33,13 @@ export default function App() {
           <Route index element={<HomePage />} />
           <Route path="news/:id" element={<NewsDetailPage />} />
           <Route path="auth" element={<AuthPage />} />
+          <Route path="about" element={<AboutPage />} />
+          <Route path="manifest" element={<ManifestPage />} />
+          <Route path="contacts" element={<ContactsPage />} />
+          <Route path="privacy" element={<LegalPage type="privacy" />} />
+          <Route path="data-policy" element={<LegalPage type="data" />} />
+          <Route path="legal" element={<LegalPage type="legal" />} />
+          <Route path="terms" element={<LegalPage type="terms" />} />
           <Route
             path="bookmarks"
             element={
