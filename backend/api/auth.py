@@ -3,7 +3,6 @@ from datetime import datetime, timedelta
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
@@ -13,19 +12,21 @@ from backend.app.schemas import (
     PasswordResetRequest,
     RefreshRequest,
     SessionOut,
+    TokenPair,
     TokenResponse,
     UserLogin,
     UserOut,
     UserRegister,
 )
 from backend.app.security import (
-    create_access_token,
     create_user_session,
     decode_token,
     get_current_user,
     hash_password,
     hash_token,
     oauth2_scheme,
+    revoke_user_sessions,
+    rotate_refresh_token,
     validate_password_strength,
     verify_password,
 )
@@ -112,36 +113,10 @@ def login(payload: UserLogin, request: Request, db: Session = Depends(get_db)):
     return _token_response(user, access, refresh)
 
 
-@router.post("/refresh")
+@router.post("/refresh", response_model=TokenPair)
 def refresh_token(payload: RefreshRequest, db: Session = Depends(get_db)):
-    data = decode_token(payload.refresh_token, expected_type="refresh")
-    user_id = data.get("sub")
-    token_hash = hash_token(payload.refresh_token)
-    session = (
-        db.query(UserSession)
-        .filter(
-            UserSession.user_id == int(user_id),
-            UserSession.refresh_token_hash == token_hash,
-            UserSession.is_active.is_(True),
-        )
-        .first()
-    )
-    if not session or session.expires_at < datetime.utcnow():
-        raise HTTPException(status_code=401, detail="Сессия недействительна. Войдите снова.")
-
-    user = db.query(User).filter(User.id == int(user_id), User.status == "active").first()
-    if not user:
-        raise HTTPException(status_code=401, detail="Пользователь не найден")
-
-    access = create_access_token(
-        {
-            "sub": str(user.id),
-            "email": user.email,
-            "role": user.role.name if user.role else "user",
-            "sid": session.id,
-        }
-    )
-    return {"access_token": access, "token_type": "bearer"}
+    access, refresh = rotate_refresh_token(db, payload.refresh_token)
+    return TokenPair(access_token=access, refresh_token=refresh)
 
 
 @router.post("/logout")
@@ -151,12 +126,8 @@ def logout(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    payload = decode_token(token)
-    sid = payload.get("sid")
-    query = db.query(UserSession).filter(UserSession.user_id == current_user.id, UserSession.is_active.is_(True))
-    if not all_devices and sid:
-        query = query.filter(UserSession.id == int(sid))
-    revoked = query.update({UserSession.is_active: False}, synchronize_session=False)
+    session_id = None if all_devices else int(decode_token(token)["sid"])
+    revoked = revoke_user_sessions(db, current_user.id, session_id)
     db.commit()
     return {"message": "Сессия завершена", "revoked_sessions": revoked}
 
@@ -180,10 +151,7 @@ def change_password(
 
     current_user.password_hash = hash_password(payload.new_password)
     current_user.updated_at = datetime.utcnow()
-    db.query(UserSession).filter(
-        UserSession.user_id == current_user.id,
-        UserSession.is_active.is_(True),
-    ).update({UserSession.is_active: False}, synchronize_session=False)
+    revoke_user_sessions(db, current_user.id)
     db.commit()
     return {"message": "Пароль изменён. Все сессии завершены, войдите заново."}
 
@@ -211,7 +179,7 @@ def revoke_session(
     )
     if not session:
         raise HTTPException(status_code=404, detail="Сессия не найдена")
-    session.is_active = False
+    revoke_user_sessions(db, current_user.id, session_id)
     db.commit()
     return {"message": "Сессия отозвана"}
 
@@ -261,8 +229,6 @@ def confirm_password_reset(payload: PasswordResetConfirm, db: Session = Depends(
 
     user.password_hash = hash_password(payload.new_password)
     record.used = True
-    db.query(UserSession).filter(UserSession.user_id == user.id).update(
-        {UserSession.is_active: False}, synchronize_session=False
-    )
+    revoke_user_sessions(db, user.id)
     db.commit()
     return {"message": "Пароль сброшен. Войдите с новым паролем."}

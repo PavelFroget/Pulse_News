@@ -8,6 +8,7 @@ from typing import Iterable, Optional
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy import func, literal, or_, select, update
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
@@ -87,7 +88,9 @@ def create_refresh_token(data: dict) -> str:
 
 def decode_token(token: str, expected_type: str = "access") -> dict:
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        payload = jwt.decode(
+            token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM], options={"require": ["exp", "sub"]}
+        )
     except jwt.PyJWTError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -105,48 +108,124 @@ def decode_token(token: str, expected_type: str = "access") -> dict:
 
 def create_user_session(db: Session, user: User, device_info: str | None = None) -> tuple[str, str]:
     """Creates a session row and returns (access_token, refresh_token)."""
-    refresh_token = create_refresh_token({"sub": str(user.id)})
     session = UserSession(
         user_id=user.id,
-        refresh_token_hash=hash_token(refresh_token),
+        refresh_token_hash="",
         device_info=(device_info or "")[:255] or None,
         expires_at=datetime.utcnow() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
         is_active=True,
     )
     db.add(session)
+    db.flush()
+    refresh_token = create_refresh_token({"sub": str(user.id), "sid": session.id})
+    session.refresh_token_hash = hash_token(refresh_token)
+    access_token = _session_access_token(user, session.id)
     db.commit()
-    db.refresh(session)
+    return access_token, refresh_token
 
-    access_token = create_access_token(
+
+def _session_access_token(user: User, session_id: int) -> str:
+    return create_access_token(
         {
             "sub": str(user.id),
             "email": user.email,
             "role": user.role.name if user.role else "user",
-            "sid": session.id,
+            "sid": session_id,
         }
     )
-    return access_token, refresh_token
+
+
+def revoke_user_sessions(db: Session, user_id: int, session_id: int | None = None) -> int:
+    statement = update(UserSession).where(UserSession.user_id == user_id, UserSession.is_active.is_(True))
+    if session_id is not None:
+        statement = statement.where(UserSession.id == session_id)
+    result = db.execute(
+        statement.values(is_active=False, refresh_token_hash=""),
+        execution_options={"synchronize_session": False},
+    )
+    return result.rowcount
+
+
+def rotate_refresh_token(db: Session, token: str) -> tuple[str, str]:
+    payload = decode_token(token, expected_type="refresh")
+    rejected = HTTPException(status_code=401, detail="Сессия недействительна. Войдите снова.")
+    legacy = "sid" not in payload
+    try:
+        user_id = int(payload["sub"])
+        session_id = None if legacy else int(payload["sid"])
+    except (TypeError, ValueError):
+        raise rejected from None
+
+    now = datetime.utcnow()
+    token_hash = hash_token(token)
+    stored_hash = UserSession.refresh_token_hash
+    if legacy:
+        # Tokens issued before sid was added can be identified only by their stored hash.
+        session_id = db.scalar(select(UserSession.id).where(
+            UserSession.user_id == user_id,
+            or_(stored_hash == token_hash, stored_hash.endswith(f":{token_hash}")),
+        ))
+        if session_id is None:
+            raise rejected
+
+    next_token = create_refresh_token({"sub": str(user_id), "sid": session_id})
+    next_hash = hash_token(next_token)
+    # Retain one legacy hash so a sid-less token can still be recognized after rotation.
+    legacy_suffix = f":{token_hash}" if legacy else func.substr(stored_hash, len(token_hash) + 1)
+    current_hash = func.substr(stored_hash, 1, len(token_hash))
+    expires_at = now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+    active_user = select(User.id).where(User.id == user_id, User.status == "active").exists()
+    # Claim the current token by updating its session first. Concurrent rotations and revocations
+    # serialize on this row, and the previous token can be consumed only once.
+    result = db.execute(
+        update(UserSession)
+        .where(
+            UserSession.id == session_id,
+            UserSession.user_id == user_id,
+            current_hash == token_hash,
+            UserSession.is_active.is_(True),
+            UserSession.expires_at > now,
+            active_user,
+        )
+        .values(refresh_token_hash=literal(next_hash) + legacy_suffix, expires_at=expires_at),
+        execution_options={"synchronize_session": False},
+    )
+    if result.rowcount != 1:
+        session = db.get(UserSession, session_id)
+        if (
+            session and session.user_id == user_id and session.is_active and session.expires_at > now
+            and session.refresh_token_hash.split(":", 1)[0] != token_hash
+        ):
+            revoke_user_sessions(db, user_id, session_id)
+            db.commit()
+        raise rejected
+
+    access = _session_access_token(db.get(User, user_id), session_id)
+    db.commit()
+    return access, next_token
 
 
 def _resolve_user(token: Optional[str], db: Session) -> Optional[User]:
     if not token:
         return None
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-    except jwt.PyJWTError:
+        payload = decode_token(token)
+        user_id = int(payload["sub"])
+        session_id = int(payload["sid"])
+    except (HTTPException, KeyError, TypeError, ValueError):
         return None
-    if payload.get("type") != "access":
-        return None
-    user_id = payload.get("sub")
-    if not user_id:
-        return None
-    sid = payload.get("sid")
-    if sid:
-        session = db.query(UserSession).filter(UserSession.id == int(sid)).first()
-        if not session or not session.is_active:
-            return None
-    user = db.query(User).filter(User.id == int(user_id), User.status == "active").first()
-    return user
+    return (
+        db.query(User)
+        .join(UserSession, UserSession.user_id == User.id)
+        .filter(
+            User.id == user_id,
+            User.status == "active",
+            UserSession.id == session_id,
+            UserSession.is_active.is_(True),
+            UserSession.expires_at > datetime.utcnow(),
+        )
+        .first()
+    )
 
 
 def get_current_user_optional(
