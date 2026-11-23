@@ -1,0 +1,741 @@
+{
+    "info": {
+        "_postman_id": "pulsenews-autotests-without-token-sprint3",
+        "name": "PulseNews — Автотесты на попытку доступа без токена (Sprint 3)",
+        "description": "Комплексный набор автотестов для проверки защиты закрытых эндпоинтов сервиса PulseNews при попытке доступа анонимным клиентом без токена авторизации (HTTP 401 Unauthorized).",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "variable": [
+        {
+            "key": "base_url",
+            "value": "http://127.0.0.1:8000",
+            "type": "string"
+        }
+    ],
+    "item": [
+        {
+            "name": "1. Аутентификация и безопасность (Auth & Security)",
+            "item": [
+                {
+                    "name": "GET /api/auth/me (Запрос профиля без токена)",
+                    "description": "# Попытка доступа к профилю текущего пользователя без токена\n\n### Предусловия\nСервер запущен. Клиент не передает заголовок Authorization (гостевой запрос).\n\n### Степень важности\n**Critical (P0) — Защита персональных данных**\n\n### Шаги для выполнения\n1. Сформировать HTTP GET запрос на закрытый эндпоинт `/api/auth/me`.\n2. Убедиться в отсутствии заголовка `Authorization: Bearer <token>`.\n3. Отправить запрос на сервер и зафиксировать код ответа.\n4. Проверить заголовок ответа `WWW-Authenticate` и JSON-тело ошибки.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Заголовок `WWW-Authenticate: Bearer`. В теле ответа `detail: 'Требуется авторизация в системе'`. Данные профиля не возвращаются.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, заголовок WWW-Authenticate содержит Bearer, персональные данные защищены.",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "description": "# Попытка доступа к профилю текущего пользователя без токена\n\n### Предусловия\nСервер запущен. Клиент не передает заголовок Authorization (гостевой запрос).\n\n### Степень важности\n**Critical (P0) — Защита персональных данных**\n\n### Шаги для выполнения\n1. Сформировать HTTP GET запрос на закрытый эндпоинт `/api/auth/me`.\n2. Убедиться в отсутствии заголовка `Authorization: Bearer <token>`.\n3. Отправить запрос на сервер и зафиксировать код ответа.\n4. Проверить заголовок ответа `WWW-Authenticate` и JSON-тело ошибки.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Заголовок `WWW-Authenticate: Bearer`. В теле ответа `detail: 'Требуется авторизация в системе'`. Данные профиля не возвращаются.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, заголовок WWW-Authenticate содержит Bearer, персональные данные защищены.",
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/me",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "me"
+                            ]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});",
+                                    "pm.test(\"WWW-Authenticate header contains Bearer\", function () {",
+                                    "    var header = pm.response.headers.get(\"WWW-Authenticate\");",
+                                    "    pm.expect(header).to.include(\"Bearer\");",
+                                    "});",
+                                    "pm.test(\"Error detail message is returned\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.have.property(\"detail\");",
+                                    "    pm.expect(json.detail).to.be.a(\"string\");",
+                                    "});",
+                                    "pm.test(\"Private user data is not leaked in response\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.not.have.property(\"email\");",
+                                    "    pm.expect(json).to.not.have.property(\"items\");",
+                                    "    pm.expect(json).to.not.have.property(\"password\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "POST /api/auth/change-password (Смена пароля без токена)",
+                    "description": "# Попытка изменения пароля учетной записи без авторизации\n\n### Предусловия\nСервер запущен. Запрос отправляется анонимным клиентом без Bearer-токена.\n\n### Степень важности\n**Critical (P0) — Безопасность учетных записей**\n\n### Шаги для выполнения\n1. Сформировать HTTP POST запрос на `/api/auth/change-password` с телом смены пароля.\n2. Не указывать заголовок `Authorization`.\n3. Отправить запрос и проверить статус ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Операция изменения пароля отклонена, пароли пользователей не затронуты.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер блокирует запрос с кодом 401 Unauthorized, операция смены пароля недоступна без токена.",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "description": "# Попытка изменения пароля учетной записи без авторизации\n\n### Предусловия\nСервер запущен. Запрос отправляется анонимным клиентом без Bearer-токена.\n\n### Степень важности\n**Critical (P0) — Безопасность учетных записей**\n\n### Шаги для выполнения\n1. Сформировать HTTP POST запрос на `/api/auth/change-password` с телом смены пароля.\n2. Не указывать заголовок `Authorization`.\n3. Отправить запрос и проверить статус ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Операция изменения пароля отклонена, пароли пользователей не затронуты.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер блокирует запрос с кодом 401 Unauthorized, операция смены пароля недоступна без токена.",
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/change-password",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "change-password"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"current_password\": \"Demo123!\",\n    \"new_password\": \"NewSecretPass789!\"\n}"
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});",
+                                    "pm.test(\"WWW-Authenticate header contains Bearer\", function () {",
+                                    "    var header = pm.response.headers.get(\"WWW-Authenticate\");",
+                                    "    pm.expect(header).to.include(\"Bearer\");",
+                                    "});",
+                                    "pm.test(\"Error detail message is returned\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.have.property(\"detail\");",
+                                    "    pm.expect(json.detail).to.be.a(\"string\");",
+                                    "});",
+                                    "pm.test(\"Private user data is not leaked in response\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.not.have.property(\"email\");",
+                                    "    pm.expect(json).to.not.have.property(\"items\");",
+                                    "    pm.expect(json).to.not.have.property(\"password\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /api/auth/sessions (Просмотр активных сессий без токена)",
+                    "description": "# Попытка просмотра активных сессий без токена авторизации\n\n### Предусловия\nСервер запущен. Авторизационный токен в запросе не передается.\n\n### Степень важности\n**High (P1) — Конфиденциальность сессий**\n\n### Шаги для выполнения\n1. Отправить GET запрос на эндпоинт активных сессий `/api/auth/sessions` без токена.\n2. Проверить HTTP-код ответа сервера и отсутствие списка сессий.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Список устройств и IP-адресов сессий не раскрывается.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, доступ к сессиям закрыт.",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "description": "# Попытка просмотра активных сессий без токена авторизации\n\n### Предусловия\nСервер запущен. Авторизационный токен в запросе не передается.\n\n### Степень важности\n**High (P1) — Конфиденциальность сессий**\n\n### Шаги для выполнения\n1. Отправить GET запрос на эндпоинт активных сессий `/api/auth/sessions` без токена.\n2. Проверить HTTP-код ответа сервера и отсутствие списка сессий.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Список устройств и IP-адресов сессий не раскрывается.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, доступ к сессиям закрыт.",
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/sessions",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "sessions"
+                            ]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});",
+                                    "pm.test(\"WWW-Authenticate header contains Bearer\", function () {",
+                                    "    var header = pm.response.headers.get(\"WWW-Authenticate\");",
+                                    "    pm.expect(header).to.include(\"Bearer\");",
+                                    "});",
+                                    "pm.test(\"Error detail message is returned\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.have.property(\"detail\");",
+                                    "    pm.expect(json.detail).to.be.a(\"string\");",
+                                    "});",
+                                    "pm.test(\"Private user data is not leaked in response\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.not.have.property(\"email\");",
+                                    "    pm.expect(json).to.not.have.property(\"items\");",
+                                    "    pm.expect(json).to.not.have.property(\"password\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "POST /api/auth/logout (Завершение сессии без токена)",
+                    "description": "# Попытка вызова logout без токена авторизации\n\n### Предусловия\nСервер запущен. Заголовок Authorization отсутствует.\n\n### Степень важности\n**Medium (P2) — Защита эндпоинтов управления сессиями**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/logout` без передачи Bearer токена.\n2. Оценить код возврата сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает статус 401 Unauthorized.",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "description": "# Попытка вызова logout без токена авторизации\n\n### Предусловия\nСервер запущен. Заголовок Authorization отсутствует.\n\n### Степень важности\n**Medium (P2) — Защита эндпоинтов управления сессиями**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/auth/logout` без передачи Bearer токена.\n2. Оценить код возврата сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает статус 401 Unauthorized.",
+                        "url": {
+                            "raw": "{{base_url}}/api/auth/logout",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "auth",
+                                "logout"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"refresh_token\": \"dummy_token_value\"\n}"
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});",
+                                    "pm.test(\"WWW-Authenticate header contains Bearer\", function () {",
+                                    "    var header = pm.response.headers.get(\"WWW-Authenticate\");",
+                                    "    pm.expect(header).to.include(\"Bearer\");",
+                                    "});",
+                                    "pm.test(\"Error detail message is returned\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.have.property(\"detail\");",
+                                    "    pm.expect(json.detail).to.be.a(\"string\");",
+                                    "});",
+                                    "pm.test(\"Private user data is not leaked in response\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.not.have.property(\"email\");",
+                                    "    pm.expect(json).to.not.have.property(\"items\");",
+                                    "    pm.expect(json).to.not.have.property(\"password\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "2. Закладки и Избранное (Bookmarks)",
+            "item": [
+                {
+                    "name": "GET /api/bookmarks (Получение списка закладок без токена)",
+                    "description": "# Попытка запроса персональных закладок анонимным пользователем\n\n### Предусловия\nСервер запущен. Запрос выполняется от лица неавторизованного гостя.\n\n### Степень важности\n**Critical (P0) — Защита пользовательских данных**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/bookmarks` без заголовка Authorization.\n2. Проверить код ответа сервера и отсутствие списка сохраненных новостей.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Содержимое избранного недоступно без авторизации.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, приватный список закладок защищен.",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "description": "# Попытка запроса персональных закладок анонимным пользователем\n\n### Предусловия\nСервер запущен. Запрос выполняется от лица неавторизованного гостя.\n\n### Степень важности\n**Critical (P0) — Защита пользовательских данных**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/bookmarks` без заголовка Authorization.\n2. Проверить код ответа сервера и отсутствие списка сохраненных новостей.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Содержимое избранного недоступно без авторизации.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, приватный список закладок защищен.",
+                        "url": {
+                            "raw": "{{base_url}}/api/bookmarks",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "bookmarks"
+                            ]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});",
+                                    "pm.test(\"WWW-Authenticate header contains Bearer\", function () {",
+                                    "    var header = pm.response.headers.get(\"WWW-Authenticate\");",
+                                    "    pm.expect(header).to.include(\"Bearer\");",
+                                    "});",
+                                    "pm.test(\"Error detail message is returned\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.have.property(\"detail\");",
+                                    "    pm.expect(json.detail).to.be.a(\"string\");",
+                                    "});",
+                                    "pm.test(\"Private user data is not leaked in response\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.not.have.property(\"email\");",
+                                    "    pm.expect(json).to.not.have.property(\"items\");",
+                                    "    pm.expect(json).to.not.have.property(\"password\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "POST /api/bookmarks (Добавление в закладки без токена)",
+                    "description": "# Попытка сохранения материала в избранное без авторизации\n\n### Предусловия\nНовость с ID 1 существует в БД. Запрос отправляется без токена.\n\n### Степень важности\n**High (P1) — Целостность данных**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/bookmarks` с телом `{\"news_id\": 1}` без заголовка авторизации.\n2. Проверить статус ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Создание закладки для анонимного пользователя заблокировано.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, запись в БД не создается.",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "description": "# Попытка сохранения материала в избранное без авторизации\n\n### Предусловия\nНовость с ID 1 существует в БД. Запрос отправляется без токена.\n\n### Степень важности\n**High (P1) — Целостность данных**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/bookmarks` с телом `{\"news_id\": 1}` без заголовка авторизации.\n2. Проверить статус ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Создание закладки для анонимного пользователя заблокировано.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, запись в БД не создается.",
+                        "url": {
+                            "raw": "{{base_url}}/api/bookmarks",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "bookmarks"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"news_id\": 1\n}"
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});",
+                                    "pm.test(\"WWW-Authenticate header contains Bearer\", function () {",
+                                    "    var header = pm.response.headers.get(\"WWW-Authenticate\");",
+                                    "    pm.expect(header).to.include(\"Bearer\");",
+                                    "});",
+                                    "pm.test(\"Error detail message is returned\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.have.property(\"detail\");",
+                                    "    pm.expect(json.detail).to.be.a(\"string\");",
+                                    "});",
+                                    "pm.test(\"Private user data is not leaked in response\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.not.have.property(\"email\");",
+                                    "    pm.expect(json).to.not.have.property(\"items\");",
+                                    "    pm.expect(json).to.not.have.property(\"password\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "DELETE /api/bookmarks/1 (Удаление из закладок без токена)",
+                    "description": "# Попытка удаления закладки без токена авторизации\n\n### Предусловия\nСервер запущен. Запрос отправляется без Bearer токена.\n\n### Степень важности\n**High (P1) — Защита от несанкционированного удаления**\n\n### Шаги для выполнения\n1. Отправить DELETE запрос на `/api/bookmarks/1` без заголовка Authorization.\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, операция удаления отклонена.",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "description": "# Попытка удаления закладки без токена авторизации\n\n### Предусловия\nСервер запущен. Запрос отправляется без Bearer токена.\n\n### Степень важности\n**High (P1) — Защита от несанкционированного удаления**\n\n### Шаги для выполнения\n1. Отправить DELETE запрос на `/api/bookmarks/1` без заголовка Authorization.\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, операция удаления отклонена.",
+                        "url": {
+                            "raw": "{{base_url}}/api/bookmarks/1",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "bookmarks",
+                                "1"
+                            ]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});",
+                                    "pm.test(\"WWW-Authenticate header contains Bearer\", function () {",
+                                    "    var header = pm.response.headers.get(\"WWW-Authenticate\");",
+                                    "    pm.expect(header).to.include(\"Bearer\");",
+                                    "});",
+                                    "pm.test(\"Error detail message is returned\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.have.property(\"detail\");",
+                                    "    pm.expect(json.detail).to.be.a(\"string\");",
+                                    "});",
+                                    "pm.test(\"Private user data is not leaked in response\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.not.have.property(\"email\");",
+                                    "    pm.expect(json).to.not.have.property(\"items\");",
+                                    "    pm.expect(json).to.not.have.property(\"password\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /api/bookmarks/export (Экспорт закладок без токена)",
+                    "description": "# Попытка выгрузки/экспорта закладок без авторизации\n\n### Предусловия\nСервер запущен. Запрос без токена.\n\n### Степень важности\n**High (P1) — Защита премиальных функций и данных**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/bookmarks/export?format=csv` без заголовка Authorization.\n2. Проверить код ответа.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Файл экспорта не генерируется.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, экспорт заблокирован.",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "description": "# Попытка выгрузки/экспорта закладок без авторизации\n\n### Предусловия\nСервер запущен. Запрос без токена.\n\n### Степень важности\n**High (P1) — Защита премиальных функций и данных**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/bookmarks/export?format=csv` без заголовка Authorization.\n2. Проверить код ответа.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Файл экспорта не генерируется.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, экспорт заблокирован.",
+                        "url": {
+                            "raw": "{{base_url}}/api/bookmarks/export?format=csv",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "bookmarks",
+                                "export"
+                            ]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});",
+                                    "pm.test(\"WWW-Authenticate header contains Bearer\", function () {",
+                                    "    var header = pm.response.headers.get(\"WWW-Authenticate\");",
+                                    "    pm.expect(header).to.include(\"Bearer\");",
+                                    "});",
+                                    "pm.test(\"Error detail message is returned\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.have.property(\"detail\");",
+                                    "    pm.expect(json.detail).to.be.a(\"string\");",
+                                    "});",
+                                    "pm.test(\"Private user data is not leaked in response\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.not.have.property(\"email\");",
+                                    "    pm.expect(json).to.not.have.property(\"items\");",
+                                    "    pm.expect(json).to.not.have.property(\"password\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "3. Персональные данные и История (User Data & History)",
+            "item": [
+                {
+                    "name": "GET /api/users/history (Запрос истории чтения без токена)",
+                    "description": "# Попытка запроса персональной истории чтений без токена\n\n### Предусловия\nСервер запущен. Клиент не передает авторизационный токен.\n\n### Степень важности\n**Critical (P0) — Конфиденциальность истории активности**\n\n### Шаги для выполнения\n1. Отправить GET запрос на эндпоинт `/api/users/history` без заголовка Authorization.\n2. Проверить HTTP-статус ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. История чтения пользователя недоступна анонимным клиентам.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, история изолирована.",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "description": "# Попытка запроса персональной истории чтений без токена\n\n### Предусловия\nСервер запущен. Клиент не передает авторизационный токен.\n\n### Степень важности\n**Critical (P0) — Конфиденциальность истории активности**\n\n### Шаги для выполнения\n1. Отправить GET запрос на эндпоинт `/api/users/history` без заголовка Authorization.\n2. Проверить HTTP-статус ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. История чтения пользователя недоступна анонимным клиентам.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, история изолирована.",
+                        "url": {
+                            "raw": "{{base_url}}/api/users/history",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "users",
+                                "history"
+                            ]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});",
+                                    "pm.test(\"WWW-Authenticate header contains Bearer\", function () {",
+                                    "    var header = pm.response.headers.get(\"WWW-Authenticate\");",
+                                    "    pm.expect(header).to.include(\"Bearer\");",
+                                    "});",
+                                    "pm.test(\"Error detail message is returned\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.have.property(\"detail\");",
+                                    "    pm.expect(json.detail).to.be.a(\"string\");",
+                                    "});",
+                                    "pm.test(\"Private user data is not leaked in response\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.not.have.property(\"email\");",
+                                    "    pm.expect(json).to.not.have.property(\"items\");",
+                                    "    pm.expect(json).to.not.have.property(\"password\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "GET /api/users/preferences (Запрос настроек интересов без токена)",
+                    "description": "# Попытка чтения настроек и любимых тегов без токена\n\n### Предусловия\nСервер запущен. Запрос без токена.\n\n### Степень важности\n**High (P1) — Конфиденциальность профиля**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/users/preferences` без Bearer-токена.\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized.",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "description": "# Попытка чтения настроек и любимых тегов без токена\n\n### Предусловия\nСервер запущен. Запрос без токена.\n\n### Степень важности\n**High (P1) — Конфиденциальность профиля**\n\n### Шаги для выполнения\n1. Отправить GET запрос на `/api/users/preferences` без Bearer-токена.\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized.",
+                        "url": {
+                            "raw": "{{base_url}}/api/users/preferences",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "users",
+                                "preferences"
+                            ]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});",
+                                    "pm.test(\"WWW-Authenticate header contains Bearer\", function () {",
+                                    "    var header = pm.response.headers.get(\"WWW-Authenticate\");",
+                                    "    pm.expect(header).to.include(\"Bearer\");",
+                                    "});",
+                                    "pm.test(\"Error detail message is returned\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.have.property(\"detail\");",
+                                    "    pm.expect(json.detail).to.be.a(\"string\");",
+                                    "});",
+                                    "pm.test(\"Private user data is not leaked in response\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.not.have.property(\"email\");",
+                                    "    pm.expect(json).to.not.have.property(\"items\");",
+                                    "    pm.expect(json).to.not.have.property(\"password\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "PUT /api/users/preferences (Изменение настроек без токена)",
+                    "description": "# Попытка модификации пользовательских настроек без токена\n\n### Предусловия\nСервер запущен. Запрос без токена.\n\n### Степень важности\n**High (P1) — Защита целостности настроек**\n\n### Шаги для выполнения\n1. Отправить PUT запрос на `/api/users/preferences` с JSON-телом без токена.\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Настройки пользователей в базе данных не изменяются.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, модификация отклонена.",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "description": "# Попытка модификации пользовательских настроек без токена\n\n### Предусловия\nСервер запущен. Запрос без токена.\n\n### Степень важности\n**High (P1) — Защита целостности настроек**\n\n### Шаги для выполнения\n1. Отправить PUT запрос на `/api/users/preferences` с JSON-телом без токена.\n2. Проверить код ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Настройки пользователей в базе данных не изменяются.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, модификация отклонена.",
+                        "url": {
+                            "raw": "{{base_url}}/api/users/preferences",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "users",
+                                "preferences"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"tag_ids\": [1, 2],\n    \"dark_mode\": true\n}"
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});",
+                                    "pm.test(\"WWW-Authenticate header contains Bearer\", function () {",
+                                    "    var header = pm.response.headers.get(\"WWW-Authenticate\");",
+                                    "    pm.expect(header).to.include(\"Bearer\");",
+                                    "});",
+                                    "pm.test(\"Error detail message is returned\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.have.property(\"detail\");",
+                                    "    pm.expect(json.detail).to.be.a(\"string\");",
+                                    "});",
+                                    "pm.test(\"Private user data is not leaked in response\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.not.have.property(\"email\");",
+                                    "    pm.expect(json).to.not.have.property(\"items\");",
+                                    "    pm.expect(json).to.not.have.property(\"password\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "4. Администрирование и AI-сервисы (Admin & AI Services)",
+            "item": [
+                {
+                    "name": "GET /api/admin/stats (Запрос статистики админ-панели без токена)",
+                    "description": "# Попытка доступа к панели администратора без токена\n\n### Предусловия\nСервер запущен. Запрос отправляется гостем без административного токена.\n\n### Степень важности\n**Critical (P0) — Защита административной панели**\n\n### Шаги для выполнения\n1. Отправить GET запрос на закрытый маршрут `/api/admin/stats` без токена.\n2. Проверить код возврата сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Системная статистика и метрики агрегатора защищены.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер блокирует запрос с кодом 401 Unauthorized.",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "description": "# Попытка доступа к панели администратора без токена\n\n### Предусловия\nСервер запущен. Запрос отправляется гостем без административного токена.\n\n### Степень важности\n**Critical (P0) — Защита административной панели**\n\n### Шаги для выполнения\n1. Отправить GET запрос на закрытый маршрут `/api/admin/stats` без токена.\n2. Проверить код возврата сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Системная статистика и метрики агрегатора защищены.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер блокирует запрос с кодом 401 Unauthorized.",
+                        "url": {
+                            "raw": "{{base_url}}/api/admin/stats",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "admin",
+                                "stats"
+                            ]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});",
+                                    "pm.test(\"WWW-Authenticate header contains Bearer\", function () {",
+                                    "    var header = pm.response.headers.get(\"WWW-Authenticate\");",
+                                    "    pm.expect(header).to.include(\"Bearer\");",
+                                    "});",
+                                    "pm.test(\"Error detail message is returned\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.have.property(\"detail\");",
+                                    "    pm.expect(json.detail).to.be.a(\"string\");",
+                                    "});",
+                                    "pm.test(\"Private user data is not leaked in response\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.not.have.property(\"email\");",
+                                    "    pm.expect(json).to.not.have.property(\"items\");",
+                                    "    pm.expect(json).to.not.have.property(\"password\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "POST /api/news/1/summary (Запрос ИИ-саммаризации без токена)",
+                    "description": "# Попытка генерации AI-саммари новости анонимным пользователем\n\n### Предусловия\nНовость ID 1 существует. Запрос отправляется гостем без токена авторизации.\n\n### Степень важности\n**High (P1) — Защита квотируемых AI-ресурсов**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/news/1/summary` без заголовка Authorization.\n2. Проверить HTTP-статус ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Генерация ИИ-саммари доступна только авторизованным пользователям.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, квота нейросети защищена от анонимного расхода.",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "description": "# Попытка генерации AI-саммари новости анонимным пользователем\n\n### Предусловия\nНовость ID 1 существует. Запрос отправляется гостем без токена авторизации.\n\n### Степень важности\n**High (P1) — Защита квотируемых AI-ресурсов**\n\n### Шаги для выполнения\n1. Отправить POST запрос на `/api/news/1/summary` без заголовка Authorization.\n2. Проверить HTTP-статус ответа сервера.\n\n### Ожидаемый результат\nHTTP 401 Unauthorized. Генерация ИИ-саммари доступна только авторизованным пользователям.\n\n### Фактический результат\nТест успешно пройден (PASS). Сервер возвращает 401 Unauthorized, квота нейросети защищена от анонимного расхода.",
+                        "url": {
+                            "raw": "{{base_url}}/api/news/1/summary",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "news",
+                                "1",
+                                "summary"
+                            ]
+                        }
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                                    "    pm.response.to.have.status(401);",
+                                    "});",
+                                    "pm.test(\"WWW-Authenticate header contains Bearer\", function () {",
+                                    "    var header = pm.response.headers.get(\"WWW-Authenticate\");",
+                                    "    pm.expect(header).to.include(\"Bearer\");",
+                                    "});",
+                                    "pm.test(\"Error detail message is returned\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.have.property(\"detail\");",
+                                    "    pm.expect(json.detail).to.be.a(\"string\");",
+                                    "});",
+                                    "pm.test(\"Private user data is not leaked in response\", function () {",
+                                    "    var json = pm.response.json();",
+                                    "    pm.expect(json).to.not.have.property(\"email\");",
+                                    "    pm.expect(json).to.not.have.property(\"items\");",
+                                    "    pm.expect(json).to.not.have.property(\"password\");",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}
