@@ -64,10 +64,13 @@ class UserOut(ORMModel):
     created_at: datetime
 
 
-class TokenResponse(BaseModel):
+class TokenPair(BaseModel):
     access_token: str
+    refresh_token: str
     token_type: str = "bearer"
-    refresh_token: Optional[str] = None
+
+
+class TokenResponse(TokenPair):
     user: UserOut
 
 
