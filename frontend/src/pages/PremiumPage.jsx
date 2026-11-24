@@ -287,7 +287,9 @@ function ActiveSubscription({ subscription, plans }) {
           <div>
             <p className="tech-acid">subscription://active</p>
             <h1 id="active-subscription-title" className="premium-active__title font-display font-bold uppercase tracking-tight">
-              Ваша подписка активна
+              <span className="glitch" data-text="Ваша подписка активна">
+                Ваша подписка активна
+              </span>
             </h1>
             <p className="premium-active__description">
               Повторная покупка не нужна. Сведения о подписке доступны в личном кабинете.
@@ -642,8 +644,12 @@ export default function PremiumPage() {
 
   return (
     <div className="premium-page">
-      <section className="premium-hero" aria-labelledby="premium-hero-title">
-        <div className="container-page">
+      <section className="premium-hero relative overflow-hidden" aria-labelledby="premium-hero-title">
+        <div className="dither absolute inset-0 opacity-40 pointer-events-none" aria-hidden="true" />
+        <span className="tech absolute bottom-4 right-4 hidden select-none md:block" aria-hidden="true">
+          signal://premium /// dither_7px
+        </span>
+        <div className="container-page relative">
           {catalogError && (
             <div className="premium-alert premium-alert--warn" role="alert">
               <p>{catalogError}</p>
@@ -657,8 +663,16 @@ export default function PremiumPage() {
             </div>
           )}
 
-          <h1 id="premium-hero-title" className="premium-hero__title font-display font-bold uppercase tracking-tight">
-            Откройте новые возможности в потреблении информации
+          <h1 id="premium-hero-title" className="premium-hero__title font-display font-bold uppercase tracking-tight text-center">
+            <span
+              className="glitch block"
+              data-text="Откройте новые возможности"
+            >
+              Откройте новые возможности
+            </span>
+            <span className="text-outline mt-2 block">
+              в потреблении информации
+            </span>
           </h1>
           <div className="premium-hero__rule" aria-hidden="true" />
 
@@ -674,7 +688,11 @@ export default function PremiumPage() {
               height="1103"
               decoding="async"
             />
-            <h2 className="premium-hero-card__title font-display font-bold uppercase tracking-tight">Премиум подписка</h2>
+            <h2 className="premium-hero-card__title font-display font-bold uppercase tracking-tight">
+              <span className="glitch block" data-text="Премиум подписка">
+                Премиум подписка
+              </span>
+            </h2>
             <div className="premium-hero-card__body">
               <ul className="premium-hero-card__features" aria-label="Что входит в премиум-подписку">
                 {HERO_FEATURES.map((feature) => (

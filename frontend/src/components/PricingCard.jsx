@@ -36,7 +36,7 @@ export default function PricingCard({
         )}
       </div>
 
-      <h3 id={`plan-${plan.id}-title`} className="pricing-card__name font-display font-bold uppercase tracking-tight">
+      <h3 id={`plan-${plan.id}-title`} className="pricing-card__name font-display font-bold uppercase tracking-tight rgb-hover">
         {plan.name}
       </h3>
       <p className="pricing-card__tagline">{plan.tagline}</p>

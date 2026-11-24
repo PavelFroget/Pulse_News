@@ -22,19 +22,15 @@
 .premium-page {
   position: relative;
   padding-bottom: 0;
-  background: var(--pn-bg);
+  background: transparent;
 }
 
 .premium-layout {
-  background: #080808;
+  background: transparent;
 }
 
 .premium-layout .container-page {
   max-width: 1264px;
-}
-
-.premium-layout .vert-rail {
-  display: none;
 }
 
 /* ---------------- HERO (геометрия и арт из Figma) ---------------- */
