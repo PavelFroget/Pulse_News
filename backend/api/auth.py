@@ -6,7 +6,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
+from backend.app.rate_limiter import login_rate_limiter
 from backend.app.schemas import (
+    EmailChangeRequest,
     PasswordChangeRequest,
     PasswordResetConfirm,
     PasswordResetRequest,
@@ -99,8 +101,11 @@ def register(payload: UserRegister, request: Request, db: Session = Depends(get_
 
 @router.post("/login", response_model=TokenResponse)
 def login(payload: UserLogin, request: Request, db: Session = Depends(get_db)):
+    login_rate_limiter.check_rate_limit(request, payload.email)
+
     user = db.query(User).filter(User.email == payload.email.lower()).first()
     if not user or not verify_password(payload.password, user.password_hash):
+        login_rate_limiter.record_failure(request, payload.email)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Неверный email или пароль",
@@ -109,6 +114,7 @@ def login(payload: UserLogin, request: Request, db: Session = Depends(get_db)):
     if user.status != "active":
         raise HTTPException(status_code=403, detail="Аккаунт заблокирован или неактивен")
 
+    login_rate_limiter.record_success(request, payload.email)
     access, refresh = create_user_session(db, user, _device(request))
     return _token_response(user, access, refresh)
 
@@ -140,11 +146,15 @@ def get_me(current_user: User = Depends(get_current_user)):
 @router.post("/change-password")
 def change_password(
     payload: PasswordChangeRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    login_rate_limiter.check_rate_limit(request, current_user.email)
     if not verify_password(payload.current_password, current_user.password_hash):
+        login_rate_limiter.record_failure(request, current_user.email)
         raise HTTPException(status_code=400, detail="Текущий пароль указан неверно")
+    login_rate_limiter.record_success(request, current_user.email)
     if payload.new_password == payload.current_password:
         raise HTTPException(status_code=400, detail="Новый пароль не должен совпадать с текущим")
     validate_password_strength(payload.new_password)
@@ -154,6 +164,32 @@ def change_password(
     revoke_user_sessions(db, current_user.id)
     db.commit()
     return {"message": "Пароль изменён. Все сессии завершены, войдите заново."}
+
+
+@router.post("/change-email")
+def change_email(
+    payload: EmailChangeRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    login_rate_limiter.check_rate_limit(request, current_user.email)
+    if not verify_password(payload.password, current_user.password_hash):
+        login_rate_limiter.record_failure(request, current_user.email)
+        raise HTTPException(status_code=400, detail="Текущий пароль указан неверно")
+    login_rate_limiter.record_success(request, current_user.email)
+    new_email = payload.new_email.lower()
+    if new_email == current_user.email.lower():
+        raise HTTPException(status_code=400, detail="Новый email совпадает с текущим")
+    existing = db.query(User).filter(User.email == new_email).first()
+    if existing and existing.id != current_user.id:
+        raise HTTPException(status_code=400, detail="Пользователь с таким email уже зарегистрирован")
+
+    current_user.email = new_email
+    current_user.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(current_user)
+    return {"message": "Email успешно изменён", "email": current_user.email}
 
 
 @router.get("/sessions", response_model=List[SessionOut])
@@ -208,7 +244,8 @@ def request_password_reset(payload: PasswordResetRequest, db: Session = Depends(
 
 
 @router.post("/password-reset/confirm")
-def confirm_password_reset(payload: PasswordResetConfirm, db: Session = Depends(get_db)):
+def confirm_password_reset(payload: PasswordResetConfirm, request: Request, db: Session = Depends(get_db)):
+    login_rate_limiter.check_rate_limit(request)
     validate_password_strength(payload.new_password)
     token_hash = hash_token(payload.token)
     record = (
@@ -221,7 +258,9 @@ def confirm_password_reset(payload: PasswordResetConfirm, db: Session = Depends(
         .first()
     )
     if not record:
+        login_rate_limiter.record_failure(request)
         raise HTTPException(status_code=400, detail="Ссылка недействительна или истекла")
+    login_rate_limiter.record_success(request)
 
     user = db.query(User).filter(User.id == record.user_id).first()
     if not user:
@@ -232,3 +271,9 @@ def confirm_password_reset(payload: PasswordResetConfirm, db: Session = Depends(
     revoke_user_sessions(db, user.id)
     db.commit()
     return {"message": "Пароль сброшен. Войдите с новым паролем."}
+
+
+@router.get("/rate-limit-status")
+def get_rate_limit_status():
+    """Возвращает статистику защиты от перебора паролей."""
+    return login_rate_limiter.get_stats()
