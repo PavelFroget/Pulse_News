@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import ConfirmModal from '../components/ConfirmModal'
+import SubscriptionSummary from '../components/SubscriptionSummary'
 import {
   Check,
   Lock,
@@ -578,6 +579,7 @@ export default function ProfilePage() {
               Выйти из аккаунта
             </button>
           </section>
+          <SubscriptionSummary />
         </div>
       </div>
 
