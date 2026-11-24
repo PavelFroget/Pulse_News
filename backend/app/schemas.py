@@ -308,6 +308,37 @@ class MLAnalyzeResponse(BaseModel):
     is_explicit: bool
     estimated_read_time_min: int
     published_at: datetime
+    simhash: Optional[str] = None
+
+
+class MLDeduplicateRequest(BaseModel):
+    title1: str = Field(..., min_length=1, max_length=1000)
+    content1: Optional[str] = ""
+    title2: str = Field(..., min_length=1, max_length=1000)
+    content2: Optional[str] = ""
+    threshold: Optional[float] = Field(0.60, ge=0.0, le=1.0)
+
+
+class MLDeduplicateResponse(BaseModel):
+    is_duplicate: bool
+    similarity_score: float
+    threshold: float
+    title_similarity: float
+    content_similarity: float
+    simhash_similarity: float
+    simhash1: str
+    simhash2: str
+    hamming_distance: int
+    status: str = "ok"
+
+
+class MLSimHashRequest(BaseModel):
+    text: str = Field(..., min_length=1)
+
+
+class MLSimHashResponse(BaseModel):
+    simhash: str
+    simhash_int: int
 
 
 # ---------------- Preferences ----------------

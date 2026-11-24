@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     AUTH_LOCKOUT_SECONDS: int = int(os.getenv("AUTH_LOCKOUT_SECONDS", "300"))
     AUTH_ATTEMPT_WINDOW_SECONDS: int = int(os.getenv("AUTH_ATTEMPT_WINDOW_SECONDS", "300"))
 
+    # --- ML Deduplication & Clustering ---
+    ML_DEDUP_ENABLED: bool = _bool(os.getenv("ML_DEDUP_ENABLED"), True)
+    ML_DEDUP_SIMILARITY_THRESHOLD: float = float(os.getenv("ML_DEDUP_SIMILARITY_THRESHOLD", "0.60"))
+    ML_DEDUP_WINDOW_HOURS: int = int(os.getenv("ML_DEDUP_WINDOW_HOURS", "48"))
+
     # --- Crawler ---
     DEFAULT_PARSE_TIMEOUT: int = int(os.getenv("DEFAULT_PARSE_TIMEOUT", "10"))
     MAX_TEXT_LENGTH: int = int(os.getenv("MAX_TEXT_LENGTH", "20000"))

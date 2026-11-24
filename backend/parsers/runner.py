@@ -2,7 +2,7 @@
 import hashlib
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from backend.app.config import settings
 from backend.db.database import SessionLocal
 from backend.db.models import Category, Language, News, Region, Source, Tag
-from backend.ml_models.service import analyze
+from backend.ml_models.service import analyze, find_duplicate_candidate
 from backend.parsers.telegram_parser import extract_channel_handle, parse_telegram_detailed
 from backend.parsers.web_parser import enrich_draft_if_needed, parse_web_source_detailed
 
@@ -82,6 +82,62 @@ def save_draft(db: Session, source: Source, draft: Dict) -> Optional[News]:
     category = _get_or_create_category(db, analysis["category"])
     region = _get_or_create_region(db, analysis["region"])
 
+    # ML Near-Duplicate Detection & Auto-Clustering
+    canonical_id: Optional[int] = None
+    cluster_id: Optional[int] = None
+
+    if getattr(settings, "ML_DEDUP_ENABLED", True):
+        pub_date = analysis.get("published_at") or draft.get("published_at") or datetime.utcnow()
+        window_hours = getattr(settings, "ML_DEDUP_WINDOW_HOURS", 48)
+        threshold = getattr(settings, "ML_DEDUP_SIMILARITY_THRESHOLD", 0.60)
+        since_date = pub_date - timedelta(hours=window_hours)
+
+        cand_query = db.query(News).filter(
+            News.content_status == "active",
+            News.published_at >= since_date,
+        )
+        if category and category.id:
+            cand_query = cand_query.filter(
+                (News.category_id == category.id) | (News.category_id.is_(None))
+            )
+        candidate_rows = cand_query.order_by(News.published_at.desc()).limit(100).all()
+
+        if candidate_rows:
+            candidate_dicts = [
+                {
+                    "id": c.id,
+                    "title": c.title,
+                    "content": c.content or "",
+                    "cluster_id": c.cluster_id,
+                    "canonical_news_id": c.canonical_news_id,
+                }
+                for c in candidate_rows
+            ]
+            dup_match = find_duplicate_candidate(
+                title, content, candidate_dicts, threshold=threshold
+            )
+            if dup_match:
+                matched_cand, sim_score, _ = dup_match
+                target_canonical_id = (
+                    matched_cand["canonical_news_id"]
+                    if matched_cand.get("canonical_news_id")
+                    else matched_cand["id"]
+                )
+                canonical_row = db.query(News).filter(News.id == target_canonical_id).first()
+                if canonical_row:
+                    if not canonical_row.cluster_id:
+                        canonical_row.cluster_id = canonical_row.id
+                        db.flush()
+                    canonical_id = canonical_row.id
+                    cluster_id = canonical_row.cluster_id
+                    logger.info(
+                        "ML deduplication: matched '%s' with canonical #%d '%s' (similarity: %.3f)",
+                        title,
+                        canonical_id,
+                        canonical_row.title,
+                        sim_score,
+                    )
+
     news = News(
         source_id=source.id,
         category_id=category.id,
@@ -98,6 +154,8 @@ def save_draft(db: Session, source: Source, draft: Dict) -> Optional[News]:
         clickbait_score=analysis["clickbait_score"],
         external_message_id=draft.get("external_message_id"),
         quality_score=source.source_quality_score,
+        canonical_news_id=canonical_id,
+        cluster_id=cluster_id,
     )
     news.tags = [_get_or_create_tag(db, tag_name) for tag_name in analysis["tags"][:5]]
 
@@ -448,6 +506,8 @@ def test_parse_url(
                         created_count += 1
                         saved_id = saved.id
                         status_label = "inserted"
+                        if saved.canonical_news_id:
+                            logs.append(f"ML-DEDUP: Материал объединён в сюжет #{saved.cluster_id} (дубликат канонической статьи #{saved.canonical_news_id})")
                     else:
                         status_label = "duplicate"
                         duplicate_count += 1
