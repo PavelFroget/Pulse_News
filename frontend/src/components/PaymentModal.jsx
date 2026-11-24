@@ -225,7 +225,7 @@ export default function PaymentModal({
         <div className="premium-modal__head">
           <div>
             <p className="tech-acid">payment://demo</p>
-            <h2 id="premium-payment-title" className="premium-modal__title">
+            <h2 id="premium-payment-title" className="premium-modal__title font-display font-bold uppercase tracking-tight">
               Оформление Premium
             </h2>
           </div>
@@ -252,12 +252,12 @@ export default function PaymentModal({
         <div className="premium-pay-summary">
           <div>
             <span className="premium-pay-summary__label">Тариф</span>
-            <strong>{plan.name}</strong>
+            <strong className="font-display font-bold uppercase tracking-tight">{plan.name}</strong>
             <span className="premium-pay-summary__meta">
               {period === 'year' ? 'оплата за год' : 'оплата за месяц'}
             </span>
           </div>
-          <span className="premium-pay-summary__price">{formatPrice(plan, period)}</span>
+          <span className="premium-pay-summary__price font-display font-bold tracking-tight">{formatPrice(plan, period)}</span>
         </div>
 
         <form onSubmit={submit} className="premium-pay-form" autoComplete="off" noValidate>
