@@ -308,7 +308,11 @@ export default function Footer() {
               openSections={openSections}
               toggleSection={toggleSection}
             >
-              <DisabledItem>Тариф Premium</DisabledItem>
+              <li>
+                <Link to="/premium" className="link-brut">
+                  <Arrow />Тариф Premium
+                </Link>
+              </li>
               <DisabledItem>Экспорт в CSV/JSON</DisabledItem>
               <DisabledItem>Отключение рекламы</DisabledItem>
             </FooterSection>

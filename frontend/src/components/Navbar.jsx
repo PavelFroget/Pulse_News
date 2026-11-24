@@ -12,6 +12,7 @@ import {
   Search,
   Shield,
   Sliders,
+  Sparkles,
   TrendUp,
   UserIcon,
 } from './Icons'
@@ -154,6 +155,11 @@ export default function Navbar() {
           <NavLink to="/" end className={navClass}>
             <span aria-hidden="true" className="mr-1 text-acid/70">/</span>Лента
           </NavLink>
+          <NavLink to="/premium" className={navClass}>
+            <span className="inline-flex items-center gap-1.5">
+              <Sparkles className="h-3.5 w-3.5" /> Premium
+            </span>
+          </NavLink>
           {user && (
             <NavLink to="/bookmarks" className={navClass}>
               Избранное
@@ -220,6 +226,12 @@ export default function Navbar() {
                       <Chart className="h-3.5 w-3.5 text-dim" /> Профиль и настройки
                     </Link>
                     <Link
+                      to="/premium"
+                      className="flex items-center gap-2 border border-transparent px-3 py-2 font-mono text-xs text-slate-600 transition hover:border-line2 hover:bg-panel2 hover:text-acid"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-dim" /> Premium-подписка
+                    </Link>
+                    <Link
                       to="/bookmarks"
                       className="flex items-center gap-2 border border-transparent px-3 py-2 font-mono text-xs text-slate-600 transition hover:border-line2 hover:bg-panel2 hover:text-acid"
                     >
@@ -283,6 +295,9 @@ export default function Navbar() {
           <nav className="grid gap-1">
             <NavLink to="/" end className={navClass}>
               <span aria-hidden="true" className="mr-1 text-acid/70">&gt;&gt;</span>Главная
+            </NavLink>
+            <NavLink to="/premium" className={navClass}>
+              <Sparkles className="h-3.5 w-3.5 text-acid mr-1 inline" /> Premium
             </NavLink>
             <a
               href="#feed"

@@ -350,9 +350,9 @@ export default function AuthPage() {
                   </span>
                 </label>
 
-                <label className="block">
+                <div className="block">
                   <div className="flex items-center justify-between">
-                    <span className="label">Пароль</span>
+                    <label htmlFor="auth-password" className="label">Пароль</label>
                     {mode === 'login' && (
                       <button
                         type="button"
@@ -370,6 +370,7 @@ export default function AuthPage() {
                   <span className="relative block">
                     <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-acid/70" />
                     <input
+                      id="auth-password"
                       type="password"
                       required
                       minLength={8}
@@ -385,7 +386,7 @@ export default function AuthPage() {
                       8+ символов, минимум 3 группы: строчные, заглавные, цифры, спецсимволы.
                     </span>
                   )}
-                </label>
+                </div>
 
                 {mode === 'register' && (
                   <label className="flex items-start gap-2.5 font-mono text-[11px] leading-5 text-fog">

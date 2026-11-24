@@ -1,14 +1,21 @@
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import Footer from './Footer'
 import Navbar from './Navbar'
 
 export default function Layout() {
+  const { pathname } = useLocation()
+  const isPremium = pathname === '/premium' || pathname === '/subscription'
+
   return (
-    <div className="relative flex min-h-screen flex-col overflow-x-clip">
+    <div className={`relative flex min-h-screen flex-col overflow-x-clip ${isPremium ? 'premium-layout' : ''}`}>
       {/* full-screen FX: CRT scanlines + grain + vignette */}
-      <div className="fx-scanlines" aria-hidden="true" />
-      <div className="fx-noise" aria-hidden="true" />
-      <div className="fx-vignette" aria-hidden="true" />
+      {!isPremium && (
+        <>
+          <div className="fx-scanlines" aria-hidden="true" />
+          <div className="fx-noise" aria-hidden="true" />
+          <div className="fx-vignette" aria-hidden="true" />
+        </>
+      )}
 
       {/* decorative side rails */}
       <span
