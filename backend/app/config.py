@@ -38,6 +38,12 @@ class Settings(BaseSettings):
     DEMO_MODE: bool = _bool(os.getenv("DEMO_MODE"), True)
     CORS_ORIGINS: str = os.getenv("CORS_ORIGINS", "*")
 
+    # --- Security & Rate Limiting (Brute-force protection) ---
+    AUTH_RATE_LIMIT_ENABLED: bool = _bool(os.getenv("AUTH_RATE_LIMIT_ENABLED"), True)
+    AUTH_MAX_FAILED_ATTEMPTS: int = int(os.getenv("AUTH_MAX_FAILED_ATTEMPTS", "5"))
+    AUTH_LOCKOUT_SECONDS: int = int(os.getenv("AUTH_LOCKOUT_SECONDS", "300"))
+    AUTH_ATTEMPT_WINDOW_SECONDS: int = int(os.getenv("AUTH_ATTEMPT_WINDOW_SECONDS", "300"))
+
     # --- Crawler ---
     DEFAULT_PARSE_TIMEOUT: int = int(os.getenv("DEFAULT_PARSE_TIMEOUT", "10"))
     MAX_TEXT_LENGTH: int = int(os.getenv("MAX_TEXT_LENGTH", "20000"))
