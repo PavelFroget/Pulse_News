@@ -22,19 +22,15 @@
 .premium-page {
   position: relative;
   padding-bottom: 0;
-  background: var(--pn-bg);
+  background: transparent;
 }
 
 .premium-layout {
-  background: #080808;
+  background: transparent;
 }
 
 .premium-layout .container-page {
   max-width: 1264px;
-}
-
-.premium-layout .vert-rail {
-  display: none;
 }
 
 /* ---------------- HERO (геометрия и арт из Figma) ---------------- */
@@ -413,7 +409,7 @@
   color: var(--pn-acid);
   font-family: Oswald, 'Arial Narrow', Arial, sans-serif;
   font-size: clamp(32px, 3vw, 42px);
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1;
   letter-spacing: -0.01em;
   white-space: nowrap;
@@ -885,6 +881,7 @@
   margin: 8px 0 0;
   font-family: Oswald, 'Arial Narrow', Arial, sans-serif;
   font-size: clamp(30px, 4vw, 48px);
+  font-weight: 700;
   line-height: 0.98;
   color: var(--pn-ink);
   text-transform: uppercase;
@@ -962,6 +959,7 @@
   margin: 6px 0 0;
   font-family: Oswald, 'Arial Narrow', Arial, sans-serif;
   font-size: clamp(32px, 4.4vw, 56px);
+  font-weight: 700;
   line-height: 0.96;
   color: var(--pn-ink);
   text-transform: uppercase;
@@ -1032,6 +1030,7 @@
   margin: 18px 0 0;
   font-family: Oswald, 'Arial Narrow', Arial, sans-serif;
   font-size: clamp(30px, 3.4vw, 44px);
+  font-weight: 700;
   line-height: 1;
   color: var(--pn-ink);
   text-transform: uppercase;
@@ -1041,6 +1040,7 @@
   margin: 6px 0 0;
   font-family: Oswald, 'Arial Narrow', Arial, sans-serif;
   font-size: 26px;
+  font-weight: 700;
   color: var(--pn-acid);
 }
 
@@ -1118,6 +1118,7 @@
   margin: 8px 0 0;
   font-family: Oswald, 'Arial Narrow', Arial, sans-serif;
   font-size: 24px;
+  font-weight: 700;
   color: var(--pn-ink);
   text-transform: uppercase;
 }
@@ -1244,6 +1245,7 @@
   margin: 6px 0 0;
   font-family: Oswald, 'Arial Narrow', Arial, sans-serif;
   font-size: clamp(26px, 3vw, 34px);
+  font-weight: 700;
   line-height: 0.98;
   color: var(--pn-ink);
   text-transform: uppercase;
@@ -1305,6 +1307,7 @@
   margin-top: 2px;
   font-family: Oswald, 'Arial Narrow', Arial, sans-serif;
   font-size: 20px;
+  font-weight: 700;
   color: var(--pn-ink);
   text-transform: uppercase;
 }
@@ -1321,6 +1324,7 @@
   flex-shrink: 0;
   font-family: Oswald, 'Arial Narrow', Arial, sans-serif;
   font-size: 25px;
+  font-weight: 700;
   color: var(--pn-acid);
   white-space: nowrap;
 }
@@ -1580,6 +1584,7 @@
   .premium-sticky-cta__info strong {
     font-family: Oswald, 'Arial Narrow', Arial, sans-serif;
     font-size: 21px;
+    font-weight: 700;
     line-height: 1;
     color: var(--pn-acid);
   }

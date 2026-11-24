@@ -124,7 +124,7 @@ function LegalBlock() {
         <div className="premium-section__head premium-section__head--stack">
           <div>
             <p className="tech-acid">legal://documents</p>
-            <h2 id="premium-legal-title" className="premium-section__title">
+            <h2 id="premium-legal-title" className="premium-section__title font-display font-bold uppercase tracking-tight">
               Правовая информация
             </h2>
             <p className="premium-section__description">
@@ -136,7 +136,7 @@ function LegalBlock() {
         <div className="premium-legal-grid">
           <article className="premium-legal-card" aria-labelledby="premium-offer-title">
             <p className="tech-acid">offer://terms</p>
-            <h3 id="premium-offer-title">Оферта</h3>
+            <h3 id="premium-offer-title" className="font-display font-bold uppercase tracking-tight">Оферта</h3>
             <p>
               Оформляя Premium, вы соглашаетесь с{' '}
               <Link to="/terms" className="link-brut">пользовательским соглашением</Link> и{' '}
@@ -151,7 +151,7 @@ function LegalBlock() {
 
           <article id="refund" className="premium-legal-card" aria-labelledby="premium-refund-title">
             <p className="tech-acid">refund://policy</p>
-            <h3 id="premium-refund-title">Возврат</h3>
+            <h3 id="premium-refund-title" className="font-display font-bold uppercase tracking-tight">Возврат</h3>
             <p>
               Запросить возврат можно в течение <strong>14 дней</strong> после оплаты, если вы не пользовались
               расширенными функциями. Напишите на{' '}
@@ -184,7 +184,7 @@ function FaqBlock({ plans }) {
         <div className="premium-section__head premium-section__head--stack">
           <div>
             <p className="tech-acid">faq://premium</p>
-            <h2 id="premium-faq-title" className="premium-section__title">
+            <h2 id="premium-faq-title" className="premium-section__title font-display font-bold uppercase tracking-tight">
               Частые вопросы
             </h2>
             <p className="premium-section__description">
@@ -221,7 +221,7 @@ function CompareBlock() {
         <div className="premium-section__head premium-section__head--stack">
           <div>
             <p className="tech-acid">matrix://free_vs_premium</p>
-            <h2 id="premium-compare-title" className="premium-section__title">
+            <h2 id="premium-compare-title" className="premium-section__title font-display font-bold uppercase tracking-tight">
               Free vs Premium
             </h2>
             <p className="premium-section__description">
@@ -242,7 +242,7 @@ function BenefitsBlock() {
         <div className="premium-section__head premium-section__head--stack">
           <div>
             <p className="tech-acid">premium://benefits</p>
-            <h2 id="premium-benefits-title" className="premium-section__title">
+            <h2 id="premium-benefits-title" className="premium-section__title font-display font-bold uppercase tracking-tight">
               Что даёт Premium
             </h2>
           </div>
@@ -253,7 +253,7 @@ function BenefitsBlock() {
             return (
               <article key={benefit.title} className="premium-benefit">
                 <Icon className="premium-benefit__icon h-5 w-5" aria-hidden="true" />
-                <h3>{benefit.title}</h3>
+                <h3 className="font-display font-bold uppercase tracking-tight">{benefit.title}</h3>
                 <p>{benefit.text}</p>
               </article>
             )
@@ -286,8 +286,10 @@ function ActiveSubscription({ subscription, plans }) {
         <div className="premium-active__head">
           <div>
             <p className="tech-acid">subscription://active</p>
-            <h1 id="active-subscription-title" className="premium-active__title">
-              Ваша подписка активна
+            <h1 id="active-subscription-title" className="premium-active__title font-display font-bold uppercase tracking-tight">
+              <span className="glitch" data-text="Ваша подписка активна">
+                Ваша подписка активна
+              </span>
             </h1>
             <p className="premium-active__description">
               Повторная покупка не нужна. Сведения о подписке доступны в личном кабинете.
@@ -304,7 +306,7 @@ function ActiveSubscription({ subscription, plans }) {
               <span className="tech-acid">{subscription.source === 'role' ? 'role://premium' : 'plan://current'}</span>
               <span className="badge-brand">Premium</span>
             </div>
-            <h2>{subscription.plan_name || plan.name}</h2>
+            <h2 className="font-display font-bold uppercase tracking-tight">{subscription.plan_name || plan.name}</h2>
             <p className="premium-active-card__price">{formatSubscriptionPrice(subscription)}</p>
 
             <dl className="premium-active-details">
@@ -370,7 +372,7 @@ function ActiveSubscription({ subscription, plans }) {
 
           <aside className="premium-active-features" aria-labelledby="active-features-title">
             <p className="tech-acid">benefits://included</p>
-            <h2 id="active-features-title">{subscription.source === 'local' ? 'Возможности тарифа' : 'Что уже доступно'}</h2>
+            <h2 id="active-features-title" className="font-display font-bold uppercase tracking-tight">{subscription.source === 'local' ? 'Возможности тарифа' : 'Что уже доступно'}</h2>
             <ul>
               {(subscription.features || plan.features).map((feature) => (
                 <li key={feature}>
@@ -567,7 +569,7 @@ export default function PremiumPage() {
     return (
       <div className="container-page premium-page premium-state" role="alert">
         <p className="tech-acid">state://error</p>
-        <h1 className="premium-state__title">Не удалось открыть страницу Premium</h1>
+        <h1 className="premium-state__title font-display font-bold uppercase tracking-tight">Не удалось открыть страницу Premium</h1>
         <p className="premium-state__text">{error}</p>
         <div className="premium-state__actions">
           <button type="button" className="btn btn-primary" onClick={loadData}>
@@ -590,7 +592,7 @@ export default function PremiumPage() {
             <CheckCircle className="h-10 w-10" />
           </div>
           <p className="tech-acid">payment://success</p>
-          <h1 ref={successTitleRef} tabIndex={-1}>Оплата прошла успешно</h1>
+          <h1 ref={successTitleRef} tabIndex={-1} className="font-display font-bold uppercase tracking-tight">Оплата прошла успешно</h1>
           <p className="premium-success__lead">
             {subscription.source === 'local'
               ? 'Демо-подписка Premium активирована в этом браузере. Реальные списания не производились.'
@@ -642,8 +644,12 @@ export default function PremiumPage() {
 
   return (
     <div className="premium-page">
-      <section className="premium-hero" aria-labelledby="premium-hero-title">
-        <div className="container-page">
+      <section className="premium-hero relative overflow-hidden" aria-labelledby="premium-hero-title">
+        <div className="dither absolute inset-0 opacity-40 pointer-events-none" aria-hidden="true" />
+        <span className="tech absolute bottom-4 right-4 hidden select-none md:block" aria-hidden="true">
+          signal://premium /// dither_7px
+        </span>
+        <div className="container-page relative">
           {catalogError && (
             <div className="premium-alert premium-alert--warn" role="alert">
               <p>{catalogError}</p>
@@ -657,8 +663,16 @@ export default function PremiumPage() {
             </div>
           )}
 
-          <h1 id="premium-hero-title" className="premium-hero__title">
-            Откройте новые возможности в потреблении информации
+          <h1 id="premium-hero-title" className="premium-hero__title font-display font-bold uppercase tracking-tight text-center">
+            <span
+              className="glitch block"
+              data-text="Откройте новые возможности"
+            >
+              Откройте новые возможности
+            </span>
+            <span className="text-outline mt-2 block">
+              в потреблении информации
+            </span>
           </h1>
           <div className="premium-hero__rule" aria-hidden="true" />
 
@@ -674,7 +688,11 @@ export default function PremiumPage() {
               height="1103"
               decoding="async"
             />
-            <h2 className="premium-hero-card__title">Премиум подписка</h2>
+            <h2 className="premium-hero-card__title font-display font-bold uppercase tracking-tight">
+              <span className="glitch block" data-text="Премиум подписка">
+                Премиум подписка
+              </span>
+            </h2>
             <div className="premium-hero-card__body">
               <ul className="premium-hero-card__features" aria-label="Что входит в премиум-подписку">
                 {HERO_FEATURES.map((feature) => (
@@ -713,7 +731,7 @@ export default function PremiumPage() {
           <div className="premium-section__head">
             <div>
               <p className="tech-acid">tariffs://choose</p>
-              <h2 id="premium-plans-title" className="premium-section__title">
+              <h2 id="premium-plans-title" className="premium-section__title font-display font-bold uppercase tracking-tight">
                 Выберите подписку
               </h2>
               <p className="premium-section__description">

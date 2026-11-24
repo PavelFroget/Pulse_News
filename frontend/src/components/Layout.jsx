@@ -9,13 +9,9 @@ export default function Layout() {
   return (
     <div className={`relative flex min-h-screen flex-col overflow-x-clip ${isPremium ? 'premium-layout' : ''}`}>
       {/* full-screen FX: CRT scanlines + grain + vignette */}
-      {!isPremium && (
-        <>
-          <div className="fx-scanlines" aria-hidden="true" />
-          <div className="fx-noise" aria-hidden="true" />
-          <div className="fx-vignette" aria-hidden="true" />
-        </>
-      )}
+      <div className="fx-scanlines" aria-hidden="true" />
+      <div className="fx-noise" aria-hidden="true" />
+      <div className="fx-vignette" aria-hidden="true" />
 
       {/* decorative side rails */}
       <span

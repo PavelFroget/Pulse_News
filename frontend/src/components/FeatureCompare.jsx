@@ -31,8 +31,8 @@ export default function FeatureCompare() {
         <thead>
           <tr>
             <th scope="col">Возможность</th>
-            <th scope="col">Free</th>
-            <th scope="col" className="is-premium">
+            <th scope="col" className="font-display font-bold uppercase tracking-tight">Free</th>
+            <th scope="col" className="is-premium font-display font-bold uppercase tracking-tight">
               Premium
             </th>
           </tr>

@@ -36,13 +36,13 @@ export default function PricingCard({
         )}
       </div>
 
-      <h3 id={`plan-${plan.id}-title`} className="pricing-card__name">
+      <h3 id={`plan-${plan.id}-title`} className="pricing-card__name font-display font-bold uppercase tracking-tight rgb-hover">
         {plan.name}
       </h3>
       <p className="pricing-card__tagline">{plan.tagline}</p>
 
       <div className="pricing-card__price-row">
-        <span className="pricing-card__price">{price}</span>
+        <span className="pricing-card__price font-display font-bold tracking-tight">{price}</span>
       </div>
       {note && <p className="pricing-card__note">{note}</p>}
 
