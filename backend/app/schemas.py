@@ -40,6 +40,19 @@ class PasswordChangeRequest(BaseModel):
     new_password: str = Field(min_length=8, max_length=128)
 
 
+class EmailChangeRequest(BaseModel):
+    new_email: str
+    password: str
+
+    @field_validator("new_email")
+    @classmethod
+    def validate_new_email(cls, value: str) -> str:
+        value = (value or "").strip().lower()
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", value):
+            raise ValueError("Некорректный email")
+        return value
+
+
 class PasswordResetRequest(EmailPayload):
     pass
 
