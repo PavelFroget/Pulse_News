@@ -4,12 +4,124 @@ It performs language/region/category/tag detection, clickbait scoring and
 extractive summarisation. The interfaces are intentionally model-agnostic: a
 real sklearn/HuggingFace model can be plugged in later without changing the API.
 """
+import logging
 import re
+import threading
+import time
 from collections import Counter
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger("pulsenews.ml")
 
 MODEL_VERSION = "heuristic-mvp-1.0"
+MAX_TEXT_LEN = 150_000
+
+
+class MLCircuitBreaker:
+    """Circuit Breaker protecting against ML service crashes and CPU/memory exhaustion."""
+
+    def __init__(
+        self,
+        failure_threshold: int = 5,
+        recovery_timeout: float = 30.0,
+        recovery_timeout_seconds: Optional[float] = None,
+    ):
+        self.failure_threshold = failure_threshold
+        self.recovery_timeout = (
+            recovery_timeout_seconds if recovery_timeout_seconds is not None else recovery_timeout
+        )
+        self.failure_count = 0
+        self.last_failure_time = 0.0
+        self.last_error = ""
+        self.state = "CLOSED"  # CLOSED (healthy), OPEN (tripped), HALF-OPEN (testing)
+        self.lock = threading.Lock()
+        self.total_calls = 0
+        self.fallback_calls = 0
+
+    def can_execute(self) -> bool:
+        with self.lock:
+            now = time.time()
+            if self.state == "OPEN":
+                if now - self.last_failure_time > self.recovery_timeout:
+                    self.state = "HALF-OPEN"
+                    logger.info("ML Circuit Breaker is HALF-OPEN: probing service recovery")
+                    return True
+                return False
+            return True
+
+    is_call_allowed = can_execute
+
+    def record_success(self) -> None:
+        with self.lock:
+            self.total_calls += 1
+            if self.state != "CLOSED":
+                logger.info("ML Circuit Breaker recovered to CLOSED (healthy)")
+            self.state = "CLOSED"
+            self.failure_count = 0
+            self.last_error = ""
+
+    def record_failure(self, error: Any = "unknown error") -> None:
+        with self.lock:
+            self.total_calls += 1
+            self.fallback_calls += 1
+            self.failure_count += 1
+            self.last_failure_time = time.time()
+            self.last_error = str(error)
+            logger.warning(
+                "ML execution failed (#%d): %s",
+                self.failure_count,
+                error,
+            )
+            if self.failure_count >= self.failure_threshold:
+                if self.state != "OPEN":
+                    logger.error(
+                        "ML Circuit Breaker tripped to OPEN: %d consecutive failures. Fallback enabled for %.1fs.",
+                        self.failure_count,
+                        self.recovery_timeout,
+                    )
+                self.state = "OPEN"
+
+    def trip(self, reason: str = "manual trip") -> None:
+        """Manually trip the circuit breaker into OPEN state."""
+        with self.lock:
+            self.state = "OPEN"
+            self.last_failure_time = time.time()
+            self.last_error = reason
+            logger.warning("ML Circuit Breaker manually tripped to OPEN: %s", reason)
+
+    def reset(self) -> None:
+        with self.lock:
+            self.state = "CLOSED"
+            self.failure_count = 0
+            self.last_failure_time = 0.0
+            self.last_error = ""
+
+    def get_status(self) -> dict:
+        with self.lock:
+            return {
+                "state": self.state,
+                "healthy": self.state != "OPEN",
+                "failure_count": self.failure_count,
+                "total_calls": self.total_calls,
+                "fallback_calls": self.fallback_calls,
+                "recovery_timeout": self.recovery_timeout,
+            }
+
+
+ml_circuit_breaker = MLCircuitBreaker()
+
+
+def _sanitize_text(val: Any, max_len: int = MAX_TEXT_LEN, max_length: Optional[int] = None) -> str:
+    """Safely sanitizes and bounds arbitrary text input to prevent memory/ReDoS spikes."""
+    if val is None:
+        return ""
+    if not isinstance(val, str):
+        val = str(val)
+    limit = max_length if max_length is not None else max_len
+    if len(val) > limit:
+        return val[:limit]
+    return val
 
 CATEGORY_KEYWORDS: Dict[str, List[str]] = {
     "Технологии": [
@@ -96,56 +208,84 @@ CLICKBAIT_MARKERS = [
 
 
 def detect_language(text: str) -> str:
-    text = text or ""
-    if re.search(r"[\u4e00-\u9fff]", text):
-        return "zh"
-    cyrillic = len(re.findall(r"[а-яА-ЯёЁ]", text))
-    latin = len(re.findall(r"[a-zA-Z]", text))
-    if cyrillic + latin == 0:
+    try:
+        text = _sanitize_text(text)
+        if not text:
+            return "ru"
+        if re.search(r"[\u4e00-\u9fff]", text):
+            return "zh"
+        cyrillic = len(re.findall(r"[а-яА-ЯёЁ]", text))
+        latin = len(re.findall(r"[a-zA-Z]", text))
+        if cyrillic + latin == 0:
+            return "ru"
+        if cyrillic / (cyrillic + latin) > 0.3:
+            return "ru"
+        return "en"
+    except Exception as err:
+        logger.warning("detect_language fallback due to error: %s", err)
         return "ru"
-    if cyrillic / (cyrillic + latin) > 0.3:
-        return "ru"
-    return "en"
 
 
 def detect_region(text: str) -> str:
-    lower = (text or "").lower()
-    scores: Dict[str, int] = {}
-    for region, keywords in REGION_KEYWORDS:
-        scores[region] = sum(lower.count(k) for k in keywords)
-    best = max(scores, key=scores.get) if scores else "Мир"
-    return best if scores.get(best, 0) > 0 else "Мир"
+    try:
+        lower = _sanitize_text(text).lower()
+        if not lower:
+            return "Мир"
+        scores: Dict[str, int] = {}
+        for region, keywords in REGION_KEYWORDS:
+            scores[region] = sum(lower.count(k) for k in keywords)
+        best = max(scores, key=scores.get) if scores else "Мир"
+        return best if scores.get(best, 0) > 0 else "Мир"
+    except Exception as err:
+        logger.warning("detect_region fallback due to error: %s", err)
+        return "Мир"
 
 
 def detect_category(text: str) -> str:
-    lower = (text or "").lower()
-    scores = {category: sum(lower.count(k) for k in keys) for category, keys in CATEGORY_KEYWORDS.items()}
-    best = max(scores, key=scores.get)
-    return best if scores[best] > 0 else "Общество"
+    try:
+        lower = _sanitize_text(text).lower()
+        if not lower:
+            return "Общество"
+        scores = {category: sum(lower.count(k) for k in keys) for category, keys in CATEGORY_KEYWORDS.items()}
+        best = max(scores, key=scores.get)
+        return best if scores[best] > 0 else "Общество"
+    except Exception as err:
+        logger.warning("detect_category fallback due to error: %s", err)
+        return "Общество"
 
 
 def detect_tags(text: str, limit: int = 5) -> List[str]:
-    lower = (text or "").lower()
-    scored = []
-    for tag, keywords in TAG_KEYWORDS.items():
-        score = sum(lower.count(k) for k in keywords)
-        if score:
-            scored.append((score, tag))
-    scored.sort(key=lambda item: (-item[0], item[1]))
-    return [tag for _, tag in scored[:limit]]
+    try:
+        lower = _sanitize_text(text).lower()
+        if not lower:
+            return []
+        scored = []
+        for tag, keywords in TAG_KEYWORDS.items():
+            score = sum(lower.count(k) for k in keywords)
+            if score:
+                scored.append((score, tag))
+        scored.sort(key=lambda item: (-item[0], item[1]))
+        return [tag for _, tag in scored[:limit]]
+    except Exception as err:
+        logger.warning("detect_tags fallback due to error: %s", err)
+        return []
 
 
 def clickbait_score(title: str) -> float:
-    title = title or ""
-    score = 0.0
-    lower = title.lower()
-    score += min(0.35, lower.count("!") * 0.12)
-    score += 0.15 if "?" in title else 0
-    letters = [c for c in title if c.isalpha()]
-    if letters and sum(1 for c in letters if c.isupper()) / len(letters) > 0.5:
-        score += 0.25
-    score += min(0.4, sum(0.12 for marker in CLICKBAIT_MARKERS if marker in lower))
-    return round(min(1.0, score), 2)
+    try:
+        title = _sanitize_text(title, max_len=1000)
+        score = 0.0
+        lower = title.lower()
+        score += min(0.35, lower.count("!") * 0.12)
+        score += 0.15 if "?" in title else 0
+        letters = [c for c in title if c.isalpha()]
+        if letters and sum(1 for c in letters if c.isupper()) / len(letters) > 0.5:
+            score += 0.25
+        score += min(0.4, sum(0.12 for marker in CLICKBAIT_MARKERS if marker in lower))
+        return round(min(1.0, score), 2)
+    except Exception as err:
+        logger.warning("clickbait_score fallback due to error: %s", err)
+        return 0.0
 
 
 MONTHS_RU = {
@@ -260,8 +400,12 @@ def detect_date(text: str = "", raw_date: Optional[str] = None) -> datetime:
 
 
 def is_explicit(text: str) -> bool:
-    lower = (text or "").lower()
-    return any(marker in lower for marker in EXPLICIT_MARKERS)
+    try:
+        lower = _sanitize_text(text).lower()
+        return any(marker in lower for marker in EXPLICIT_MARKERS)
+    except Exception as err:
+        logger.warning("is_explicit fallback due to error: %s", err)
+        return False
 
 
 def _sentences(text: str) -> List[str]:
@@ -272,7 +416,24 @@ def _sentences(text: str) -> List[str]:
     return [p.strip() for p in parts if len(p.strip()) > 30]
 
 
-def generate_summary(title: str, content: str) -> dict:
+def _fallback_summary(title: str, content: str = "") -> dict:
+    first_sentence = ""
+    if content:
+        cleaned = re.sub(r"\s+", " ", content).strip()
+        parts = re.split(r"(?<=[.!?])\s+", cleaned)
+        if parts and len(parts[0]) > 20:
+            first_sentence = parts[0][:300]
+    summary_text = first_sentence or title or "Краткое содержание материала."
+    return {
+        "summary": summary_text,
+        "key_points": [title] if title else ["Ключевые тезисы недоступны."],
+        "model_version": f"{MODEL_VERSION}-fallback",
+        "status": "fallback",
+        "is_fallback": True,
+    }
+
+
+def _raw_generate_summary(title: str, content: str) -> dict:
     sentences = _sentences(content)
     if not sentences:
         sentences = [title]
@@ -309,7 +470,38 @@ def generate_summary(title: str, content: str) -> dict:
     }
 
 
-def analyze(title: str, content: str = "", raw_date: Optional[str] = None) -> dict:
+def generate_summary(title: str, content: str) -> dict:
+    title = _sanitize_text(title, max_len=1000)
+    content = _sanitize_text(content)
+    if not ml_circuit_breaker.can_execute():
+        logger.warning("ML circuit breaker is OPEN. Returning fallback summary.")
+        return _fallback_summary(title, content)
+    try:
+        result = _raw_generate_summary(title, content)
+        ml_circuit_breaker.record_success()
+        return result
+    except Exception as err:
+        ml_circuit_breaker.record_failure(err)
+        return _fallback_summary(title, content)
+
+
+def _fallback_analyze(title: str, content: str = "", raw_date: Optional[str] = None) -> dict:
+    words = len(re.findall(r"\w+", f"{title} {content or ''}"))
+    return {
+        "language": detect_language(title),
+        "region": "Мир",
+        "category": "Общество",
+        "tags": ["Общество"],
+        "clickbait_score": 0.0,
+        "is_explicit": False,
+        "estimated_read_time_min": max(1, round(words / 180)),
+        "published_at": detect_date(title, raw_date),
+        "is_fallback": True,
+        "status": "fallback",
+    }
+
+
+def _raw_analyze(title: str, content: str = "", raw_date: Optional[str] = None) -> dict:
     text = f"{title}. {content or ''}"
     words = len(re.findall(r"\w+", text))
     return {
@@ -324,6 +516,21 @@ def analyze(title: str, content: str = "", raw_date: Optional[str] = None) -> di
     }
 
 
+def analyze(title: str, content: str = "", raw_date: Optional[str] = None) -> dict:
+    title = _sanitize_text(title, max_len=1000)
+    content = _sanitize_text(content)
+    if not ml_circuit_breaker.can_execute():
+        logger.warning("ML circuit breaker is OPEN. Returning fallback analysis.")
+        return _fallback_analyze(title, content, raw_date)
+    try:
+        result = _raw_analyze(title, content, raw_date)
+        ml_circuit_breaker.record_success()
+        return result
+    except Exception as err:
+        ml_circuit_breaker.record_failure(err)
+        return _fallback_analyze(title, content, raw_date)
+
+
 # Алиасы функций согласно DoD
 extract_tags = detect_tags
 parse_date = detect_date
@@ -331,6 +538,16 @@ parse_date = detect_date
 
 class NewsAnalyzerML:
     """Сервис классификации и извлечения сущностей из новости (ML/NLP)."""
+
+    breaker = ml_circuit_breaker
+
+    @classmethod
+    def summarize(cls, title: str, content: str = "") -> dict:
+        return generate_summary(title, content)
+
+    @classmethod
+    def classify(cls, title: str, content: str = "", raw_date: Optional[str] = None) -> dict:
+        return analyze(title, content, raw_date)
 
     @staticmethod
     def detect_language(text: str) -> str:

@@ -8,6 +8,7 @@ from backend.api import admin, auth, bookmarks, categories, languages, ml, news,
 from backend.app.config import settings
 from backend.db.database import SessionLocal, init_db
 from backend.db.models import Category, News, Source, Tag, User
+from backend.ml_models.service import ml_circuit_breaker
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -87,6 +88,7 @@ def health():
         return {
             "status": "ok",
             "version": settings.VERSION,
+            "ml_status": ml_circuit_breaker.get_status()["state"],
             "news": db.query(News).count(),
             "sources": db.query(Source).count(),
             "users": db.query(User).count(),
