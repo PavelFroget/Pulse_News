@@ -1,9 +1,15 @@
 from fastapi import APIRouter
 
 from backend.app.schemas import MLAnalyzeRequest, MLAnalyzeResponse
-from backend.ml_models.service import analyze, generate_summary
+from backend.ml_models.service import analyze, generate_summary, ml_circuit_breaker
 
 router = APIRouter(prefix="/ml", tags=["ML-сервис"])
+
+
+@router.get("/status")
+def get_ml_status():
+    """Возвращает текущее состояние ML-сервиса и Circuit Breaker."""
+    return ml_circuit_breaker.get_status()
 
 
 @router.post("/analyze", response_model=MLAnalyzeResponse)
