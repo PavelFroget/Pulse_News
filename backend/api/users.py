@@ -24,14 +24,18 @@ def _prefs(db: Session, user: User) -> UserPreference:
     if not pref:
         pref = UserPreference(user_id=user.id)
         db.add(pref)
-        db.commit()
-        db.refresh(pref)
     return pref
 
 
 @router.get("/preferences", response_model=UserPreferencesOut)
 def get_preferences(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     pref = _prefs(db, current_user)
+    if pref in db.new:
+        db.commit()
+    return _preferences_out(current_user, pref)
+
+
+def _preferences_out(current_user: User, pref: UserPreference):
     return UserPreferencesOut(
         user_id=current_user.id,
         muted_sources=json.loads(pref.muted_sources or "[]"),
@@ -62,7 +66,7 @@ def update_preferences(
         pref.sensitive_categories_opt_in = payload.sensitive_categories_opt_in
     db.commit()
     db.refresh(pref)
-    return get_preferences(current_user, db)
+    return _preferences_out(current_user, pref)
 
 
 @router.get("/history", response_model=List[NewsOut])

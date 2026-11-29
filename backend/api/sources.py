@@ -82,5 +82,5 @@ def parse_source_now(source_id: int, db: Session = Depends(get_db), _=Depends(re
         raise HTTPException(status_code=404, detail="Источник не найден")
     from backend.parsers.runner import parse_source_by_id
 
-    result = parse_source_by_id(source_id)
+    result = parse_source_by_id(source_id, db=db)
     return result

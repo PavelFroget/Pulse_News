@@ -18,10 +18,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
 from backend.db.database import SessionLocal, init_db
+from backend.db.session import DatabaseUnavailable
 from backend.db.models import Category, Language, News, Region, Source, Tag
 from backend.ml_models.service import analyze
 from backend.parsers.base import get_parser_for_source
@@ -264,6 +266,9 @@ def run_parsing(
                     dup_for_source,
                 )
 
+            except (DatabaseUnavailable, SQLAlchemyError):
+                session.rollback()
+                raise
             except Exception as exc:
                 # 5. Error isolation: log error and continue with next source
                 session.rollback()
@@ -423,4 +428,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (DatabaseUnavailable, SQLAlchemyError) as error:
+        logger.error("Database operation failed (%s)", type(error).__name__)
+        sys.exit(1)

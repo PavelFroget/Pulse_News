@@ -1,19 +1,20 @@
-from sqlalchemy import create_engine
-from sqlalchemy.orm import declarative_base, sessionmaker
+from fastapi import Request
+from sqlalchemy.orm import declarative_base
 
-from backend.app.config import settings
+from backend.db.session import DatabaseUnavailable, SessionLocal, engine
 
-connect_args = {"check_same_thread": False} if settings.DATABASE_URL.startswith("sqlite") else {}
-
-engine = create_engine(settings.DATABASE_URL, connect_args=connect_args, pool_pre_ping=True)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 
-def get_db():
+def get_db(request: Request):
+    if getattr(request.app.state, "initializing", False):
+        raise DatabaseUnavailable()
     db = SessionLocal()
     try:
         yield db
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
 
@@ -25,10 +26,8 @@ def init_db() -> None:
     Base.metadata.create_all(bind=engine)
 
     # Safe migration for existing SQLite database
-    try:
+    if engine.dialect.name == "sqlite":
         with engine.begin() as conn:
             columns = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(news)").fetchall()]
             if "image_url" not in columns:
                 conn.exec_driver_sql("ALTER TABLE news ADD COLUMN image_url VARCHAR(1000)")
-    except Exception:
-        pass

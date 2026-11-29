@@ -5,10 +5,12 @@ import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
 from backend.db.database import SessionLocal
+from backend.db.session import DatabaseUnavailable
 from backend.db.models import Category, Language, News, Region, Source, Tag
 from backend.ml_models.service import analyze
 from backend.parsers.telegram_parser import extract_channel_handle, parse_telegram_detailed
@@ -125,7 +127,7 @@ def parse_source(db: Session, source: Source, allow_telegram: bool = False) -> D
         drafts, meta = parse_telegram_detailed(source.telegram_channel_id or source.url)
         if meta.get("error"):
             source.status = "error"
-            db.commit()
+            db.flush()
             return {
                 "source_id": source.id,
                 "source": source.name,
@@ -140,7 +142,7 @@ def parse_source(db: Session, source: Source, allow_telegram: bool = False) -> D
         drafts, meta = parse_web_source_detailed(source.url, source.type)
         if meta.get("error"):
             source.status = "error"
-            db.commit()
+            db.flush()
             return {
                 "source_id": source.id,
                 "source": source.name,
@@ -180,7 +182,7 @@ def parse_source(db: Session, source: Source, allow_telegram: bool = False) -> D
 
     source.last_parsed_at = datetime.utcnow()
     source.status = "active"
-    db.commit()
+    db.flush()
 
     return {
         "source_id": source.id,
@@ -193,6 +195,21 @@ def parse_source(db: Session, source: Source, allow_telegram: bool = False) -> D
     }
 
 
+def _parse_isolated(session, source, allow_telegram):
+    # SQLite legacy transaction mode otherwise releases the first SAVEPOINT as a commit.
+    connection = session.connection()
+    if connection.dialect.name == "sqlite" and not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql("BEGIN")
+    try:
+        with session.begin_nested():
+            return parse_source(session, source, allow_telegram=allow_telegram)
+    except (DatabaseUnavailable, SQLAlchemyError):
+        raise
+    except Exception as exc:
+        source.status = "error"
+        return {"source_id": source.id, "source": source.name, "error": str(exc)}
+
+
 def parse_source_by_id(source_id: int, db: Optional[Session] = None, allow_telegram: bool = False) -> Dict:
     owns_session = db is None
     session = db or SessionLocal()
@@ -200,13 +217,9 @@ def parse_source_by_id(source_id: int, db: Optional[Session] = None, allow_teleg
         source = session.query(Source).filter(Source.id == source_id).first()
         if not source:
             return {"error": "Источник не найден", "source_id": source_id}
-        try:
-            return parse_source(session, source, allow_telegram=allow_telegram)
-        except Exception as exc:
-            session.rollback()
-            source.status = "error"
-            session.commit()
-            return {"source_id": source_id, "source": source.name, "error": str(exc)}
+        result = _parse_isolated(session, source, allow_telegram)
+        session.commit()
+        return result
     finally:
         if owns_session:
             session.close()
@@ -236,13 +249,8 @@ def parse_all_active(db: Optional[Session] = None, include_telegram: Optional[bo
             skipped_count = skipped_tg
 
         for source in sources:
-            try:
-                results.append(parse_source(session, source, allow_telegram=should_include_telegram))
-            except Exception as exc:
-                session.rollback()
-                source.status = "error"
-                session.commit()
-                results.append({"source_id": source.id, "source": source.name, "error": str(exc)})
+            results.append(_parse_isolated(session, source, should_include_telegram))
+        session.commit()
 
         return {
             "sources_processed": len(results),
@@ -266,13 +274,8 @@ def parse_all_telegram(db: Optional[Session] = None) -> Dict:
         ).all()
         results = []
         for source in sources:
-            try:
-                results.append(parse_source(session, source, allow_telegram=True))
-            except Exception as exc:
-                session.rollback()
-                source.status = "error"
-                session.commit()
-                results.append({"source_id": source.id, "source": source.name, "error": str(exc)})
+            results.append(_parse_isolated(session, source, True))
+        session.commit()
 
         return {
             "sources_processed": len(results),
@@ -438,7 +441,7 @@ def test_parse_url(
                         if not existing_by_url.image_url and draft.get("image_url"):
                             existing_by_url.image_url = draft.get("image_url")
                         existing_by_url.content_hash = digest
-                        session.commit()
+                        session.flush()
                         status_label = "updated"
                         logs.append(f"DB: Обновлён полный текст статьи #{existing_by_url.id} ({len(c)} симв.)")
             else:
@@ -491,6 +494,9 @@ def test_parse_url(
             "items": processed_items,
         }
 
+    except (DatabaseUnavailable, SQLAlchemyError):
+        session.rollback()
+        raise
     except Exception as exc:
         logger.exception("Error during test_parse_url: %s", exc)
         session.rollback()
