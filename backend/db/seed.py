@@ -340,7 +340,7 @@ def _seed_catalog(db: Session) -> dict:
                     access_method="scraper",
                 )
             )
-    db.commit()
+    db.flush()
 
     return {
         "roles": {role.name: role.id for role in db.query(Role).all()},
@@ -387,7 +387,7 @@ def _seed_users(db: Session, refs: dict) -> None:
                 marketing_consent=False,
             )
         )
-    db.commit()
+    db.flush()
 
 
 def _seed_news(db: Session, refs: dict) -> None:
@@ -440,7 +440,7 @@ def _seed_news(db: Session, refs: dict) -> None:
         if index >= 120:
             break
 
-    db.commit()
+    db.flush()
 
     # Clusters: every 12th item gets one duplicate from another source.
     for position in range(10, min(len(items) - 1, 110), 12):
@@ -451,7 +451,7 @@ def _seed_news(db: Session, refs: dict) -> None:
         duplicate.canonical_news_id = canonical.id
         duplicate.title = canonical.title + " — подробности"
         duplicate.snippet = "Материал дополняет картину события и приводит комментарии участников."
-    db.commit()
+    db.flush()
 
     user = db.query(User).filter(User.email == "user@pulsenews.local").first()
     premium = db.query(User).filter(User.email == "premium@pulsenews.local").first()
@@ -476,13 +476,14 @@ def _seed_news(db: Session, refs: dict) -> None:
                 ),
             )
         )
-    db.commit()
+    db.flush()
 
 
 def seed_database(db: Session) -> dict:
     refs = _seed_catalog(db)
     _seed_users(db, refs)
     _seed_news(db, refs)
+    db.commit()
     return {
         "roles": db.query(Role).count(),
         "users": db.query(User).count(),

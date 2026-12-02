@@ -7,6 +7,10 @@ services:
       dockerfile: backend/Dockerfile
     container_name: pulsenews-backend
     environment:
+      DB_TIMEOUT: ${DB_TIMEOUT:-3}
+      POOL_SIZE: ${POOL_SIZE:-5}
+      POOL_RECYCLE: ${POOL_RECYCLE:-1800}
+      RECONNECT_BACKOFF: ${RECONNECT_BACKOFF:-0.5}
       DATABASE_URL: sqlite:////data/news.db
       SECRET_KEY: ${SECRET_KEY:-pulsenews-compose-secret-change-me-2026}
       SEED_ON_START: "true"

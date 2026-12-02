@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import SettingsConfigDict
+
+from backend.config.database import DatabaseSettings
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -11,7 +13,7 @@ def _bool(value: str | None, default: bool = False) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
-class Settings(BaseSettings):
+class Settings(DatabaseSettings):
     PROJECT_NAME: str = "PulseNews — агрегатор новостей"
     VERSION: str = "1.0.0"
     API_PREFIX: str = "/api"

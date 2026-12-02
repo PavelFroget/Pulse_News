@@ -52,7 +52,7 @@ class User(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
-    role = relationship("Role", back_populates="users")
+    role = relationship("Role", back_populates="users", lazy="joined")
     bookmarks = relationship("Bookmark", back_populates="user", cascade="all, delete-orphan")
     view_history = relationship("ViewHistory", back_populates="user", cascade="all, delete-orphan")
     preferences = relationship(
@@ -192,9 +192,9 @@ class News(Base):
     content_status = Column(String(30), default="active", nullable=False)  # active | blocked | deleted
     quality_score = Column(Float, default=0.8, nullable=False)
 
-    source = relationship("Source", back_populates="news")
-    category = relationship("Category", back_populates="news_items")
-    region = relationship("Region", back_populates="news")
+    source = relationship("Source", back_populates="news", lazy="joined")
+    category = relationship("Category", back_populates="news_items", lazy="joined")
+    region = relationship("Region", back_populates="news", lazy="joined")
     tags = relationship("Tag", secondary=news_tags, back_populates="news", lazy="selectin")
     bookmarks = relationship("Bookmark", back_populates="news", cascade="all, delete-orphan")
     view_history = relationship("ViewHistory", back_populates="news", cascade="all, delete-orphan")

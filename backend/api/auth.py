@@ -92,8 +92,6 @@ def register(payload: UserRegister, request: Request, db: Session = Depends(get_
             marketing_consent=False,
         )
     )
-    db.commit()
-    db.refresh(user)
 
     access, refresh = create_user_session(db, user, _device(request))
     return _token_response(user, access, refresh)

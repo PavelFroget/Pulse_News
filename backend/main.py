@@ -1,46 +1,71 @@
+import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import SQLAlchemyError
 
-from backend.api import admin, auth, bookmarks, categories, languages, ml, news, parser, regions, sources, tags, users
+from backend.api import admin, auth, bookmarks, categories, health, languages, ml, news, parser, regions, sources, tags, users
 from backend.app.config import settings
 from backend.db.database import SessionLocal, init_db
-from backend.db.models import Category, News, Source, Tag, User
-from backend.ml_models.service import ml_circuit_breaker
+from backend.db.session import DatabaseUnavailable, is_unavailable
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-scheduler = None
+logger = logging.getLogger("pulsenews.db")
+
+
+def initialize():
+    init_db()
+    if settings.SEED_ON_START:
+        from backend.db.seed import seed_database
+
+        with SessionLocal() as db:
+            seed_database(db)
+
+
+async def try_initialize(app):
+    try:
+        await asyncio.to_thread(initialize)
+    except (SQLAlchemyError, DatabaseUnavailable) as error:
+        if not is_unavailable(error):
+            raise RuntimeError("Database initialization failed") from None
+        logger.warning("Database unavailable during initialization")
+        return False
+    if settings.ENABLE_SCHEDULER:
+        from backend.parsers.scheduler import start_scheduler
+
+        start_scheduler()
+    app.state.initializing = False
+    return True
+
+
+async def reconnect(app):
+    delay = settings.RECONNECT_BACKOFF
+    while True:
+        await asyncio.sleep(delay)
+        if await try_initialize(app):
+            return
+        delay = min(delay * 2, 30)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global scheduler
-    init_db()
+    app.state.initializing = True
+    retry = None if await try_initialize(app) else asyncio.create_task(reconnect(app))
+    try:
+        yield
+    finally:
+        if retry:
+            retry.cancel()
+            with suppress(asyncio.CancelledError):
+                await retry
+        if settings.ENABLE_SCHEDULER:
+            from backend.parsers.scheduler import stop_scheduler
 
-    if settings.SEED_ON_START:
-        from backend.db.seed import seed_database
-
-        db = SessionLocal()
-        try:
-            stats = seed_database(db)
-            logging.getLogger("pulsenews").info("Database seed: %s", stats)
-        finally:
-            db.close()
-
-    if settings.ENABLE_SCHEDULER:
-        from backend.parsers.scheduler import start_scheduler
-
-        scheduler = start_scheduler()
-
-    yield
-
-    if scheduler:
-        from backend.parsers.scheduler import stop_scheduler
-
-        stop_scheduler()
+            stop_scheduler()
 
 
 app = FastAPI(
@@ -65,6 +90,7 @@ app.add_middleware(
 )
 
 for router in (
+    health.router,
     auth.router,
     news.router,
     regions.router,
@@ -81,22 +107,16 @@ for router in (
     app.include_router(router, prefix=settings.API_PREFIX)
 
 
-@app.get("/api/health", tags=["Служебные"])
-def health():
-    db = SessionLocal()
-    try:
-        return {
-            "status": "ok",
-            "version": settings.VERSION,
-            "ml_status": ml_circuit_breaker.get_status()["state"],
-            "news": db.query(News).count(),
-            "sources": db.query(Source).count(),
-            "users": db.query(User).count(),
-            "categories": db.query(Category).count(),
-            "tags": db.query(Tag).count(),
-        }
-    finally:
-        db.close()
+@app.exception_handler(DatabaseUnavailable)
+@app.exception_handler(SQLAlchemyError)
+async def database_error(request: Request, error: Exception):
+    if is_unavailable(error):
+        logger.warning("Database unavailable (%s)", type(error).__name__)
+        if request.scope.get("endpoint") is health.check_health:
+            return JSONResponse({"db": "down"}, status_code=503)
+        return JSONResponse({"detail": "База данных временно недоступна"}, status_code=503)
+    logger.error("Database operation failed (%s)", type(error).__name__)
+    return JSONResponse({"detail": "Ошибка базы данных"}, status_code=500)
 
 
 @app.get("/", include_in_schema=False)
