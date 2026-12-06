@@ -8,7 +8,7 @@ const database = join(tmpdir(), `pulsenews-admin-${process.pid}-${Date.now()}.db
 
 export default defineConfig({
   testDir: '.',
-  testMatch: 'admin.spec.js',
+  testMatch: '**/admin.spec.js',
   workers: 1,
   timeout: 60_000,
   expect: { timeout: 10_000 },

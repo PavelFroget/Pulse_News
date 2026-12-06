@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from backend.app.schemas import AdminStats, AdminUserUpdate, SourceOut, UserOut
+from backend.app.schemas import AdminStats, AdminUserUpdate, UserOut
 from backend.app.security import require_admin
 from backend.db.database import get_db
 from backend.db.models import (

@@ -3,7 +3,7 @@ import hashlib
 import logging
 import re
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -327,7 +327,7 @@ def test_parse_url(
         meta_info: Dict[str, Any] = {}
 
         if detected_type == "telegram":
-            logs.append(f"FETCH: Запрос публичного предпросмотра Telegram канала...")
+            logs.append("FETCH: Запрос публичного предпросмотра Telegram канала...")
             drafts, meta_info = parse_telegram_detailed(clean_url)
             if meta_info.get("error"):
                 logs.append(f"ERR: {meta_info['error']}")

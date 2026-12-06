@@ -2,6 +2,7 @@ import { defineConfig } from '@playwright/test'
 
 export default defineConfig({
   testDir: '.',
+  testMatch: '**/smoke.spec.js',
   timeout: 45_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,

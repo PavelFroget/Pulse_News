@@ -1,7 +1,6 @@
 """Base parser architecture with rate limiting, retries, exponential backoff and source-specific implementations."""
 import abc
 import logging
-import re
 import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -221,7 +220,6 @@ class HTMLParser(BaseParser):
     def parse(self, target: str, **kwargs) -> List[Dict[str, Any]]:
         from bs4 import BeautifulSoup
         from backend.parsers.web_parser import (
-            _clean_article_soup,
             _parse_html_listing,
             _parse_html_single_article,
             is_likely_article,
