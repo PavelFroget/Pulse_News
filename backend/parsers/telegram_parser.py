@@ -6,7 +6,7 @@ Can be completely enabled or disabled via settings.ENABLE_TELEGRAM_PARSING.
 import logging
 import re
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 import httpx
 from bs4 import BeautifulSoup

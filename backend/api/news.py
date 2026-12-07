@@ -3,14 +3,14 @@ import urllib.parse
 from datetime import date, datetime, timedelta
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import case, desc, or_
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import desc, or_
 from sqlalchemy.orm import Session
 
 from backend.app.schemas import AiSummaryResponse, NewsFeedResponse, NewsOut, ShareInfo
 from backend.app.security import get_current_user, get_current_user_optional
 from backend.db.database import get_db
-from backend.db.models import Bookmark, News, Tag, User, ViewHistory, news_tags
+from backend.db.models import Bookmark, News, Tag, User, ViewHistory
 from backend.ml_models.service import generate_summary
 
 router = APIRouter(prefix="/news", tags=["Новости и лента"])

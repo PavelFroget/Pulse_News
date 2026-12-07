@@ -11,7 +11,6 @@ DoD Requirements:
 """
 import argparse
 import logging
-import os
 import re
 import sys
 from datetime import datetime
@@ -24,8 +23,7 @@ from sqlalchemy.orm import Session
 from backend.app.config import settings
 from backend.db.database import SessionLocal, init_db
 from backend.db.session import DatabaseUnavailable
-from backend.db.models import Category, Language, News, Region, Source, Tag
-from backend.ml_models.service import analyze
+from backend.db.models import News, Source
 from backend.parsers.base import get_parser_for_source
 from backend.parsers.runner import content_hash, save_draft
 
@@ -368,7 +366,7 @@ def main():
             for log in res.get("logs", []):
                 print(f"  > {log}")
             if res.get("items"):
-                print(f"\n[CLI] Первый спарсенный материал:")
+                print("\n[CLI] Первый спарсенный материал:")
                 first = res["items"][0]
                 print(f"  Заголовок: {first.get('title')}")
                 print(f"  Лид:       {first.get('snippet')}")
@@ -392,7 +390,7 @@ def main():
             return
 
         # Full run parsing
-        print(f"\n=== [PulseNews Parser CLI] Запуск сбора новостей ===")
+        print("\n=== [PulseNews Parser CLI] Запуск сбора новостей ===")
         print(f"  Конфиг:           {args.sources_file}")
         print(f"  Telegram включён: {args.include_telegram or settings.ENABLE_TELEGRAM_PARSING}")
         print(f"  Режим Dry-Run:    {args.dry_run}")

@@ -1,5 +1,7 @@
 # PulseNews — Агрегатор новостей
 
+[![PulseNews CI](https://github.com/PavelFroget/Pulse_News/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/PavelFroget/Pulse_News/actions/workflows/ci.yml)
+
 Сервис автоматического сбора, классификации и персонализированной выдачи новостей из веб-источников и Telegram-каналов.
 
 ## Стек технологий
