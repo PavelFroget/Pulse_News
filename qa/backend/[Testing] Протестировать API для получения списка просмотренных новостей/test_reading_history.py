@@ -94,7 +94,8 @@ def test_history_is_private_for_roles(client, account_factory, role):
     own, other = account_factory(role), account_factory()
     own_ids = add_history(own["id"], [0])
     other_ids = add_history(other["id"], [1])
-    assert [item["id"] for item in get_history(client, own, {"user_id": other["id"]})] == own_ids
+    assert client.get("/api/users/history", headers=own["headers"], params={"user_id": other["id"]}).status_code == 403
+    assert [item["id"] for item in get_history(client, own)] == own_ids
     assert [item["id"] for item in get_history(client, other)] == other_ids
 
 

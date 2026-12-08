@@ -18,7 +18,7 @@ services:
       ENABLE_TELEGRAM_PARSING: ${ENABLE_TELEGRAM_PARSING:-false}
       DEMO_MODE: "true"
       CORS_ORIGINS: "*"
-      ACCESS_TOKEN_EXPIRE_MINUTES: "60"
+      ACCESS_TOKEN_EXPIRE_MINUTES: "15"
     volumes:
       - news_data:/data
     ports:

@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
 from backend.config.database import DatabaseSettings
@@ -29,8 +30,8 @@ class Settings(DatabaseSettings):
         "pulsenews-dev-secret-key-change-me-in-production-2026",
     )
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
-    REFRESH_TOKEN_EXPIRE_DAYS: int = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "30"))
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=15, gt=0, le=15)
+    REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=30, gt=0, le=30)
 
     # --- App behaviour ---
     SEED_ON_START: bool = _bool(os.getenv("SEED_ON_START"), True)
@@ -53,6 +54,13 @@ class Settings(DatabaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     def model_post_init(self, __context) -> None:
+        if not self.DEMO_MODE and (len(self.SECRET_KEY.encode()) < 32 or self.SECRET_KEY in {
+            "pulsenews-dev-secret-key-change-me-in-production-2026",
+            "pulsenews-compose-secret-change-me-2026",
+            "pulsenews-cloud-production-secret-2026",
+            "change-me-to-a-long-random-string",
+        }):
+            raise RuntimeError("Set a private SECRET_KEY of at least 32 bytes for production")
         if not self.DATABASE_URL:
             self.DATABASE_URL = f"sqlite:///{self.DB_PATH}"
         self.ASYNC_DATABASE_URL = self.DATABASE_URL.replace("sqlite:///", "sqlite+aiosqlite:///", 1)

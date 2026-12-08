@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import re
 import secrets
 import uuid
@@ -14,6 +15,8 @@ from sqlalchemy.orm import Session
 from backend.app.config import settings
 from backend.db.database import get_db
 from backend.db.models import User, UserSession
+
+logger = logging.getLogger("pulsenews.auth")
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_PREFIX}/auth/login", auto_error=False)
 
@@ -75,11 +78,8 @@ def _encode(data: dict, expires_delta: timedelta, token_type: str) -> str:
 
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
-    return _encode(
-        data,
-        expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
-        "access",
-    )
+    limit = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    return _encode(data, min(expires_delta, limit) if expires_delta is not None else limit, "access")
 
 
 def create_refresh_token(data: dict) -> str:
@@ -89,9 +89,12 @@ def create_refresh_token(data: dict) -> str:
 def decode_token(token: str, expected_type: str = "access") -> dict:
     try:
         payload = jwt.decode(
-            token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM], options={"require": ["exp", "sub"]}
+            token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM], options={"require": ["exp", "iat", "sub"]}
         )
-    except jwt.PyJWTError:
+        lifetime = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES) if expected_type == "access" else timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+        if datetime.now(timezone.utc).timestamp() >= payload["iat"] + lifetime.total_seconds():
+            raise jwt.ExpiredSignatureError()
+    except (jwt.PyJWTError, TypeError, ValueError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Недействительный или просроченный токен авторизации",
@@ -166,6 +169,7 @@ def rotate_refresh_token(db: Session, token: str) -> tuple[str, str]:
             or_(stored_hash == token_hash, stored_hash.endswith(f":{token_hash}")),
         ))
         if session_id is None:
+            logger.warning("auth.token.reuse_attempt", extra={"token_type": "refresh"})
             raise rejected
 
     next_token = create_refresh_token({"sub": str(user_id), "sid": session_id})
@@ -192,12 +196,13 @@ def rotate_refresh_token(db: Session, token: str) -> tuple[str, str]:
     )
     if result.rowcount != 1:
         session = db.get(UserSession, session_id)
-        if (
-            session and session.user_id == user_id and session.is_active and session.expires_at > now
-            and session.refresh_token_hash.split(":", 1)[0] != token_hash
-        ):
-            revoke_user_sessions(db, user_id, session_id)
-            db.commit()
+        if session and session.user_id == user_id:
+            replaced = session.refresh_token_hash.split(":", 1)[0] != token_hash
+            if not session.is_active or replaced:
+                logger.warning("auth.token.reuse_attempt", extra={"token_type": "refresh", "session_id": session.id})
+            if session.is_active and replaced and session.expires_at > now:
+                revoke_user_sessions(db, user_id, session_id)
+                db.commit()
         raise rejected
 
     access = _session_access_token(db.get(User, user_id), session_id)
@@ -214,18 +219,23 @@ def _resolve_user(token: Optional[str], db: Session) -> Optional[User]:
         session_id = int(payload["sid"])
     except (HTTPException, KeyError, TypeError, ValueError):
         return None
-    return (
-        db.query(User)
+    row = (
+        db.query(User, UserSession)
         .join(UserSession, UserSession.user_id == User.id)
         .filter(
             User.id == user_id,
             User.status == "active",
             UserSession.id == session_id,
-            UserSession.is_active.is_(True),
-            UserSession.expires_at > datetime.utcnow(),
         )
         .first()
     )
+    if row is None:
+        return None
+    user, session = row
+    if not session.is_active:
+        logger.warning("auth.token.reuse_attempt", extra={"token_type": "access", "session_id": session.id})
+        return None
+    return user if session.expires_at > datetime.utcnow() else None
 
 
 def get_current_user_optional(
@@ -253,6 +263,16 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     return user
+
+
+def ensure_owner(user_id: Optional[int], current_user: User) -> None:
+    if user_id is not None and user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Недостаточно прав")
+
+
+def get_self_user(user_id: Optional[int] = None, current_user: User = Depends(get_current_user)) -> User:
+    ensure_owner(user_id, current_user)
+    return current_user
 
 
 def require_role(allowed_roles: Iterable[str]):
