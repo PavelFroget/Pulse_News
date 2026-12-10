@@ -3,6 +3,8 @@ import logging
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import SQLAlchemyError
@@ -19,6 +21,11 @@ logger = logging.getLogger("pulsenews.db")
 
 def initialize():
     init_db()
+    if not settings.DEMO_MODE:
+        from backend.db.seed import disable_default_demo_accounts
+
+        with SessionLocal.begin() as db:
+            disable_default_demo_accounts(db)
     if settings.SEED_ON_START:
         from backend.db.seed import seed_database
 
@@ -105,6 +112,16 @@ for router in (
     parser.router,
 ):
     app.include_router(router, prefix=settings.API_PREFIX)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, error: RequestValidationError):
+    if request.url.path.startswith(settings.API_PREFIX + "/auth/"):
+        # Validation inputs may contain credentials, including an entire login body.
+        detail = [{"loc": e["loc"], "type": e["type"], "msg": "Некорректное значение"}
+                  for e in error.errors()]
+        return JSONResponse({"detail": detail}, status_code=422)
+    return await request_validation_exception_handler(request, error)
 
 
 @app.exception_handler(DatabaseUnavailable)

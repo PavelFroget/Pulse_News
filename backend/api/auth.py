@@ -23,7 +23,8 @@ from backend.app.schemas import (
 from backend.app.security import (
     create_user_session,
     decode_token,
-    get_current_user,
+    get_self_user,
+    ensure_owner,
     hash_password,
     hash_token,
     oauth2_scheme,
@@ -63,7 +64,7 @@ def register(payload: UserRegister, request: Request, db: Session = Depends(get_
 
     role = db.query(Role).filter(Role.name == "user").first()
     if not role:
-        raise HTTPException(status_code=500, detail="Роли не инициализированы. Запустите seed базы данных.")
+        raise HTTPException(status_code=503, detail="Регистрация временно недоступна")
 
     user = User(
         email=email,
@@ -127,7 +128,7 @@ def refresh_token(payload: RefreshRequest, db: Session = Depends(get_db)):
 def logout(
     all_devices: bool = False,
     token: str = Depends(oauth2_scheme),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
     session_id = None if all_devices else int(decode_token(token)["sid"])
@@ -137,7 +138,7 @@ def logout(
 
 
 @router.get("/me", response_model=UserOut)
-def get_me(current_user: User = Depends(get_current_user)):
+def get_me(current_user: User = Depends(get_self_user)):
     return current_user
 
 
@@ -145,9 +146,10 @@ def get_me(current_user: User = Depends(get_current_user)):
 def change_password(
     payload: PasswordChangeRequest,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
+    ensure_owner(payload.user_id, current_user)
     login_rate_limiter.check_rate_limit(request, current_user.email)
     if not verify_password(payload.current_password, current_user.password_hash):
         login_rate_limiter.record_failure(request, current_user.email)
@@ -168,9 +170,10 @@ def change_password(
 def change_email(
     payload: EmailChangeRequest,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
+    ensure_owner(payload.user_id, current_user)
     login_rate_limiter.check_rate_limit(request, current_user.email)
     if not verify_password(payload.password, current_user.password_hash):
         login_rate_limiter.record_failure(request, current_user.email)
@@ -191,7 +194,7 @@ def change_email(
 
 
 @router.get("/sessions", response_model=List[SessionOut])
-def list_sessions(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_sessions(current_user: User = Depends(get_self_user), db: Session = Depends(get_db)):
     return (
         db.query(UserSession)
         .filter(UserSession.user_id == current_user.id, UserSession.is_active.is_(True))
@@ -203,16 +206,14 @@ def list_sessions(current_user: User = Depends(get_current_user), db: Session = 
 @router.delete("/sessions/{session_id}")
 def revoke_session(
     session_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
-    session = (
-        db.query(UserSession)
-        .filter(UserSession.id == session_id, UserSession.user_id == current_user.id)
-        .first()
-    )
+    session = db.get(UserSession, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Сессия не найдена")
+    if session.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Недостаточно прав")
     revoke_user_sessions(db, current_user.id, session_id)
     db.commit()
     return {"message": "Сессия отозвана"}

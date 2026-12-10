@@ -8,7 +8,7 @@ from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from backend.app.schemas import BookmarkCreate, BookmarkOut, NewsOut
-from backend.app.security import get_current_user
+from backend.app.security import ensure_owner, get_self_user
 from backend.db.database import get_db
 from backend.db.models import Bookmark, News, User
 
@@ -16,7 +16,7 @@ router = APIRouter(prefix="/bookmarks", tags=["Закладки"])
 
 
 @router.get("", response_model=List[BookmarkOut])
-def list_bookmarks(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_bookmarks(current_user: User = Depends(get_self_user), db: Session = Depends(get_db)):
     rows = (
         db.query(Bookmark)
         .filter(Bookmark.user_id == current_user.id)
@@ -36,9 +36,10 @@ def list_bookmarks(current_user: User = Depends(get_current_user), db: Session =
 @router.post("", status_code=status.HTTP_201_CREATED)
 def add_bookmark(
     payload: BookmarkCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
+    ensure_owner(payload.user_id, current_user)
     news = db.query(News).filter(News.id == payload.news_id).first()
     if not news:
         raise HTTPException(status_code=404, detail="Новость не найдена")
@@ -64,7 +65,7 @@ def add_bookmark(
 @router.delete("/{news_id}", status_code=status.HTTP_200_OK)
 def remove_bookmark(
     news_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
     bookmark = (
@@ -82,7 +83,7 @@ def remove_bookmark(
 @router.get("/export")
 def export_bookmarks(
     format: str = "json",
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
     role = current_user.role.name if current_user.role else "user"

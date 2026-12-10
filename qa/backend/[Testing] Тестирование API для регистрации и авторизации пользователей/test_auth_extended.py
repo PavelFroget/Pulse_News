@@ -185,7 +185,7 @@ def test_sessions_are_personal_and_revocable(client, account):
         other_sid = decode_token(other["access_token"])["sid"]
         assert sessions[0]["id"] != other_sid
         assert "refresh_token_hash" not in sessions[0]
-        assert client.delete(f"/api/auth/sessions/{other_sid}", headers=headers).status_code == 404
+        assert client.delete(f"/api/auth/sessions/{other_sid}", headers=headers).status_code == 403
         assert client.get("/api/auth/me", headers=bearer(other["access_token"])).status_code == 200
         assert client.delete(f"/api/auth/sessions/{sessions[0]['id']}", headers=headers).status_code == 200
         assert client.get("/api/auth/me", headers=headers).status_code == 401

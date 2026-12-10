@@ -35,12 +35,16 @@ class RefreshRequest(BaseModel):
     refresh_token: str
 
 
-class PasswordChangeRequest(BaseModel):
+class PersonalResourceRequest(BaseModel):
+    user_id: Optional[int] = None
+
+
+class PasswordChangeRequest(PersonalResourceRequest):
     current_password: str
     new_password: str = Field(min_length=8, max_length=128)
 
 
-class EmailChangeRequest(BaseModel):
+class EmailChangeRequest(PersonalResourceRequest):
     new_email: str
     password: str
 
@@ -281,7 +285,7 @@ class AiSummaryResponse(BaseModel):
 
 
 # ---------------- Bookmarks ----------------
-class BookmarkCreate(BaseModel):
+class BookmarkCreate(PersonalResourceRequest):
     news_id: int
 
 
@@ -311,7 +315,7 @@ class MLAnalyzeResponse(BaseModel):
 
 
 # ---------------- Preferences ----------------
-class UserPreferencesUpdate(BaseModel):
+class UserPreferencesUpdate(PersonalResourceRequest):
     muted_sources: Optional[List[int]] = None
     favorite_tags: Optional[List[int]] = None
     favorite_categories: Optional[List[int]] = None
@@ -326,7 +330,7 @@ class UserPreferencesOut(BaseModel):
     sensitive_categories_opt_in: bool
 
 
-class SavedFilterCreate(BaseModel):
+class SavedFilterCreate(PersonalResourceRequest):
     name: str
     filter_payload: dict[str, Any]
     notifications_enabled: bool = False

@@ -177,7 +177,7 @@ jobs:
           CLOUD_RU_ROBOT_LOGIN: ${{ secrets.CLOUD_RU_ROBOT_LOGIN }}
           CLOUD_RU_ROBOT_PASSWORD: ${{ secrets.CLOUD_RU_ROBOT_PASSWORD }}
           IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
-          SECRET_KEY: ${{ secrets.SECRET_KEY || 'pulsenews-cloud-production-secret-2026' }}
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
           PROJECT: ${{ env.PROJECT }}
         with:
           host: ${{ secrets.CLOUD_RU_VM_HOST }}
@@ -187,6 +187,7 @@ jobs:
           envs: CLOUD_RU_ROBOT_LOGIN,CLOUD_RU_ROBOT_PASSWORD,IMAGE_TAG,SECRET_KEY,PROJECT
           script: |
             cd /opt/pulsenews
+            test -n "$SECRET_KEY" || { echo "SECRET_KEY is required"; exit 1; }
             chmod +x deploy.sh
             
             # Генерация .env конфигурации для docker compose

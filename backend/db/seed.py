@@ -6,7 +6,8 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from backend.app.security import hash_password
+from backend.app.config import settings
+from backend.app.security import hash_password, revoke_user_sessions, verify_password
 from backend.db.models import (
     Bookmark,
     Category,
@@ -352,13 +353,23 @@ def _seed_catalog(db: Session) -> dict:
     }
 
 
+DEMO_ACCOUNTS = [
+    ("admin@pulsenews.local", "Admin123!", "admin"),
+    ("user@pulsenews.local", "Demo123!", "user"),
+    ("premium@pulsenews.local", "Demo123!", "premium"),
+]
+
+
+def disable_default_demo_accounts(db: Session) -> None:
+    for email, password, _ in DEMO_ACCOUNTS:
+        user = db.query(User).filter_by(email=email, status="active").first()
+        if user and verify_password(password, user.password_hash):
+            user.status = "inactive"
+            revoke_user_sessions(db, user.id)
+
+
 def _seed_users(db: Session, refs: dict) -> None:
-    demo = [
-        ("admin@pulsenews.local", "Admin123!", "admin"),
-        ("user@pulsenews.local", "Demo123!", "user"),
-        ("premium@pulsenews.local", "Demo123!", "premium"),
-    ]
-    for email, password, role in demo:
+    for email, password, role in DEMO_ACCOUNTS:
         if db.query(User).filter(User.email == email).first():
             continue
         user = User(
@@ -481,7 +492,8 @@ def _seed_news(db: Session, refs: dict) -> None:
 
 def seed_database(db: Session) -> dict:
     refs = _seed_catalog(db)
-    _seed_users(db, refs)
+    if settings.DEMO_MODE:
+        _seed_users(db, refs)
     _seed_news(db, refs)
     db.commit()
     return {

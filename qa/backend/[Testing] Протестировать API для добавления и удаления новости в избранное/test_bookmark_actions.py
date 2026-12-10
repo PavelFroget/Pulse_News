@@ -104,9 +104,10 @@ def test_bookmarks_are_personal(client, account_factory, news_id, role):
     assert client.post("/api/bookmarks", json={"news_id": news_id}, headers=owner["headers"]).status_code == 201
     assert client.get("/api/bookmarks", headers=other["headers"]).json() == []
     response = client.delete(f"/api/bookmarks/{news_id}", headers=other["headers"], params={"user_id": owner["id"]})
-    assert response.status_code == 404
+    assert response.status_code == 403
     assert len(client.get("/api/bookmarks", headers=owner["headers"]).json()) == 1
-    assert client.post("/api/bookmarks", json={"news_id": news_id, "user_id": owner["id"]}, headers=other["headers"]).status_code == 201
+    assert client.post("/api/bookmarks", json={"news_id": news_id, "user_id": owner["id"]}, headers=other["headers"]).status_code == 403
+    assert client.post("/api/bookmarks", json={"news_id": news_id}, headers=other["headers"]).status_code == 201
     assert client.delete(f"/api/bookmarks/{news_id}", headers=other["headers"]).status_code == 200
     with SessionLocal() as db:
         assert db.query(Bookmark).filter_by(user_id=owner["id"], news_id=news_id).count() == 1

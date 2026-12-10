@@ -109,7 +109,7 @@ class LoginRateLimiter:
         with self._lock:
             blocked, retry_after = self._is_blocked(ip_key, now)
             if blocked:
-                logger.warning("Blocked login attempt from locked-out IP %s (retry in %ds)", ip, retry_after)
+                logger.warning("Blocked login attempt from locked-out IP (retry in %ds)", retry_after)
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                     detail=f"Слишком много неудачных попыток входа. Попробуйте снова через {retry_after} сек.",
@@ -120,7 +120,7 @@ class LoginRateLimiter:
                 email_key = f"email:{email.lower().strip()}"
                 blocked, retry_after = self._is_blocked(email_key, now)
                 if blocked:
-                    logger.warning("Blocked login attempt for locked-out account %s (retry in %ds)", email, retry_after)
+                    logger.warning("Blocked login attempt for locked-out account (retry in %ds)", retry_after)
                     raise HTTPException(
                         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                         detail=f"Слишком много неудачных попыток входа для этого аккаунта. Попробуйте снова через {retry_after} сек.",
@@ -156,7 +156,7 @@ class LoginRateLimiter:
                     self._attempts.pop(key, None)
                     logger.warning(
                         "Brute-force protection: %s reached %d failed attempts. Locked out for %d seconds.",
-                        key,
+                        key.partition(":")[0],
                         len(attempts),
                         lockout_duration,
                     )
@@ -218,7 +218,6 @@ class LoginRateLimiter:
             return {
                 "active_lockouts_count": len(active_lockouts),
                 "tracked_keys_count": len(self._attempts),
-                "lockouts": active_lockouts,
                 "enabled": settings.AUTH_RATE_LIMIT_ENABLED,
                 "max_attempts": settings.AUTH_MAX_FAILED_ATTEMPTS,
                 "lockout_seconds": settings.AUTH_LOCKOUT_SECONDS,

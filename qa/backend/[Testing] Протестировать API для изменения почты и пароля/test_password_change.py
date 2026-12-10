@@ -130,7 +130,7 @@ def test_change_revokes_all_own_sessions_only(client, account_factory):
 def test_extra_user_id_cannot_change_other_password(client, account_factory, role):
     own, other = account_factory(role), account_factory()
     payload = {"current_password": OLD_PASSWORD, "new_password": NEW_PASSWORD, "user_id": other["id"]}
-    assert change(client, own, payload).status_code == 200
-    assert login(client, own, NEW_PASSWORD).status_code == 200
+    assert change(client, own, payload).status_code == 403
+    assert login(client, own, OLD_PASSWORD).status_code == 200
     assert login(client, other, OLD_PASSWORD).status_code == 200
     assert login(client, other, NEW_PASSWORD).status_code == 401

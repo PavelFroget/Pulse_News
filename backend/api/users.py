@@ -12,7 +12,7 @@ from backend.app.schemas import (
     UserPreferencesOut,
     UserPreferencesUpdate,
 )
-from backend.app.security import get_current_user
+from backend.app.security import ensure_owner, get_self_user
 from backend.db.database import get_db
 from backend.db.models import SavedFilter, User, UserPreference, ViewHistory
 
@@ -28,7 +28,7 @@ def _prefs(db: Session, user: User) -> UserPreference:
 
 
 @router.get("/preferences", response_model=UserPreferencesOut)
-def get_preferences(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def get_preferences(current_user: User = Depends(get_self_user), db: Session = Depends(get_db)):
     pref = _prefs(db, current_user)
     if pref in db.new:
         db.commit()
@@ -48,9 +48,10 @@ def _preferences_out(current_user: User, pref: UserPreference):
 @router.put("/preferences", response_model=UserPreferencesOut)
 def update_preferences(
     payload: UserPreferencesUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
+    ensure_owner(payload.user_id, current_user)
     pref = _prefs(db, current_user)
     if payload.favorite_tags is not None:
         if len(payload.favorite_tags) > 50:
@@ -72,7 +73,7 @@ def update_preferences(
 @router.get("/history", response_model=List[NewsOut])
 def get_history(
     limit: int = 50,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
     rows = (
@@ -93,7 +94,7 @@ def get_history(
 
 
 @router.get("/saved-filters", response_model=List[SavedFilterOut])
-def list_saved_filters(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_saved_filters(current_user: User = Depends(get_self_user), db: Session = Depends(get_db)):
     return (
         db.query(SavedFilter)
         .filter(SavedFilter.user_id == current_user.id)
@@ -105,9 +106,10 @@ def list_saved_filters(current_user: User = Depends(get_current_user), db: Sessi
 @router.post("/saved-filters", response_model=SavedFilterOut, status_code=status.HTTP_201_CREATED)
 def create_saved_filter(
     payload: SavedFilterCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
+    ensure_owner(payload.user_id, current_user)
     if db.query(SavedFilter).filter(SavedFilter.user_id == current_user.id).count() >= 20:
         raise HTTPException(status_code=400, detail="Не более 20 сохранённых фильтров")
     item = SavedFilter(
@@ -125,15 +127,13 @@ def create_saved_filter(
 @router.delete("/saved-filters/{filter_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_saved_filter(
     filter_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
-    item = (
-        db.query(SavedFilter)
-        .filter(SavedFilter.id == filter_id, SavedFilter.user_id == current_user.id)
-        .first()
-    )
+    item = db.get(SavedFilter, filter_id)
     if not item:
         raise HTTPException(status_code=404, detail="Фильтр не найден")
+    if item.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Недостаточно прав")
     db.delete(item)
     db.commit()
