@@ -1,166 +1,295 @@
-"""Public Telegram channel parser.
-
-Uses the public web preview (t.me/s/<channel>) without requiring Telegram API keys.
-Can be completely enabled or disabled via settings.ENABLE_TELEGRAM_PARSING.
-"""
+"""Read broadcast channel posts via Telegram MTProto or the public web preview."""
+import asyncio
 import logging
 import re
-from datetime import datetime
-from typing import Dict, List, Tuple
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 import httpx
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Comment, NavigableString
+from telethon import TelegramClient, types
+from telethon.sessions import StringSession
 
 from backend.app.config import settings
 
 logger = logging.getLogger("pulsenews.telegram_parser")
 
-DEFAULT_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/124.0.0.0 Safari/537.36"
-    ),
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
-    "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
+_HOSTS = {"t.me", "telegram.me", "www.t.me", "www.telegram.me"}
+_HANDLE = re.compile(r"[A-Za-z0-9_]{1,32}")
+_MEDIA_TITLES = {
+    "photo": "Фото", "video": "Видео", "animation": "Анимация", "audio": "Аудио",
+    "voice": "Голосовое сообщение", "document": "Документ", "poll": "Опрос", "webpage": "Ссылка",
+}
+_HTML_ENTITIES = {
+    "a": "text_link", "b": "bold", "strong": "bold", "i": "italic", "em": "italic",
+    "u": "underline", "s": "strikethrough", "code": "code", "pre": "pre", "blockquote": "blockquote",
+}
+_API_ENTITIES = {
+    "Bold", "Italic", "Underline", "Strike", "Spoiler", "Code", "Pre", "Blockquote", "Url", "TextUrl",
+    "Hashtag", "Mention",
+}
+_NESTED_PREVIEWS = {
+    "tgme_widget_message_reply", "tgme_widget_message_forwarded_from", "tgme_widget_message_author",
+    "tgme_widget_message_link_preview", "tgme_widget_message_footer",
 }
 
 
 def extract_channel_handle(raw_channel: str) -> str:
-    """Normalizes channel representation to clean handle name."""
     clean = raw_channel.strip()
-    clean = re.sub(r"^https?://", "", clean, flags=re.I)
-    clean = re.sub(r"^t\.me/(s/)?", "", clean, flags=re.I)
-    clean = clean.lstrip("@").rstrip("/")
-    if "/" in clean:
-        clean = clean.split("/")[0]
-    return clean
+    if "://" in clean or "/" in clean:
+        try:
+            url = urlsplit(clean if "://" in clean else f"https://{clean}")
+        except ValueError:
+            return ""
+        if url.scheme not in {"http", "https"} or url.hostname not in _HOSTS or url.username is not None:
+            return ""
+        parts = url.path.strip("/").split("/")
+        if parts[0] == "s" and len(parts) > 1:
+            parts = parts[1:]
+        if not (len(parts) == 1 or (len(parts) == 2 and parts[1].isascii() and parts[1].isdigit())):
+            return ""
+        clean = parts[0]
+    clean = clean.removeprefix("@")
+    return clean.lower() if _HANDLE.fullmatch(clean) else ""
 
 
-def parse_telegram_detailed(channel: str) -> Tuple[List[Dict], Dict]:
-    """Parses public Telegram channel preview and returns drafts with diagnostic details."""
-    handle = extract_channel_handle(channel)
-    if not handle:
-        return [], {"error": "Не указан юзернейм или ссылка на Telegram-канал"}
+def telegram_message_id(value: str | None, handle: str) -> int | None:
+    match = re.fullmatch(rf"(?:{re.escape(handle)}[/_])?([1-9][0-9]{{0,9}})", value or "", re.IGNORECASE)
+    message_id = int(match[1]) if match else 0
+    return message_id if 0 < message_id <= 2_147_483_647 else None
 
-    url = f"https://t.me/s/{handle}"
-    logger.info("Fetching Telegram channel preview: %s", url)
 
+def _http_url(value: str | None) -> str | None:
+    if not value or len(value) > 1000 or any(ch.isspace() for ch in value) or "\\" in value:
+        return None
     try:
-        with httpx.Client(
-            timeout=settings.DEFAULT_PARSE_TIMEOUT,
-            follow_redirects=True,
-            headers=DEFAULT_HEADERS,
-            verify=False,
-        ) as client:
-            response = client.get(url)
-            if response.status_code == 429:
-                logger.warning("Telegram rate limit (429) on %s", handle)
-                return [], {
-                    "error": "Telegram вернул 429 (Too Many Requests). Превышен лимит запросов.",
-                    "status_code": 429,
-                    "handle": handle,
-                }
-            if response.status_code == 404:
-                return [], {
-                    "error": f"Канал @{handle} не найден в Telegram (HTTP 404).",
-                    "status_code": 404,
-                    "handle": handle,
-                }
-            if response.status_code != 200:
-                return [], {
-                    "error": f"Ошибка ответа Telegram: HTTP {response.status_code}",
-                    "status_code": response.status_code,
-                    "handle": handle,
-                }
-            html = response.text
-    except Exception as exc:
-        logger.warning("Failed to connect to Telegram for @%s: %s", handle, exc)
-        return [], {
-            "error": f"Не удалось подключиться к t.me/s/{handle}: {exc}",
-            "handle": handle,
-        }
+        url = urlsplit(value)
+        if url.scheme in {"http", "https"} and url.hostname and url.username is None and url.port != 0:
+            return value
+    except ValueError:
+        pass
+    return None
 
-    soup = BeautifulSoup(html, "html.parser")
 
-    # Extract channel info
-    channel_title = ""
-    title_node = soup.select_one(".tgme_channel_info_header_title")
-    if title_node:
-        channel_title = title_node.get_text(strip=True)
+def _utf16_length(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
 
-    channel_desc = ""
-    desc_node = soup.select_one(".tgme_channel_info_description")
-    if desc_node:
-        channel_desc = desc_node.get_text(" ", strip=True)
 
-    drafts: List[Dict] = []
-    messages = soup.select("div.tgme_widget_message")
-
-    for message in messages[:35]:
-        text_node = message.select_one("div.tgme_widget_message_text")
-        if not text_node:
-            continue
-
-        text = re.sub(r"\s+", " ", text_node.get_text(" ", strip=True)).strip()
-        if len(text) < 30:
-            continue
-
-        post_id = message.get("data-post", "")
-        post_num = post_id.split("/")[-1] if post_id else ""
-
-        time_node = message.select_one("time")
-        published = datetime.utcnow()
-        if time_node and time_node.get("datetime"):
-            try:
-                published = datetime.fromisoformat(time_node["datetime"].replace("Z", "+00:00")).replace(tzinfo=None)
-            except Exception:
-                pass
-
-        # Generate sensible title from first sentence / line
-        lines = [line.strip() for line in text.split("\n") if line.strip()]
-        first_line = lines[0] if lines else text
-        if 15 <= len(first_line) <= 120:
-            title = first_line
-        else:
-            title = text[:100].rsplit(" ", 1)[0] + "..." if len(text) > 100 else text
-
-        post_url = f"https://t.me/{handle}/{post_num}" if post_num else f"https://t.me/{handle}"
-
-        # Extract photo / image if available
-        image_url = None
-        photo_node = message.select_one(".tgme_widget_message_photo_wrap")
-        if photo_node and photo_node.get("style"):
-            m = re.search(r"background-image:\s*url\(['\"]?(https?://[^'\"]+)['\"]?\)", photo_node["style"])
-            if m:
-                image_url = m.group(1)
-        if not image_url:
-            img = message.select_one("img.tgme_widget_message_photo") or message.select_one("img")
-            if img and img.get("src") and img["src"].startswith("http"):
-                image_url = img["src"]
-
-        drafts.append(
-            {
-                "title": title[:500],
-                "content": text[: settings.MAX_TEXT_LENGTH],
-                "snippet": text[:500],
-                "image_url": image_url,
-                "original_url": post_url,
-                "published_at": published,
-                "external_message_id": post_id or f"{handle}_{post_num}",
-            }
-        )
-
-    return drafts, {
-        "handle": handle,
-        "channel_title": channel_title or handle,
-        "channel_description": channel_desc,
-        "items_count": len(drafts),
-        "status_code": 200,
+def _make_draft(handle, message_id, text, date, entities, media):
+    text = text[:settings.MAX_TEXT_LENGTH]
+    if not text.strip() and not media:
+        return None
+    first_line = next((line.strip() for line in text.splitlines() if line.strip()), "")
+    title = first_line[:120]
+    if len(first_line) > 120:
+        title = (title.rsplit(" ", 1)[0] or title) + "…"
+    if not title:
+        title = f"{_MEDIA_TITLES.get(media[0]['type'], 'Медиа')} из Telegram"
+    if date and date.tzinfo is not None:
+        date = date.astimezone(timezone.utc).replace(tzinfo=None)
+    text_length = _utf16_length(text)
+    return {
+        "title": title,
+        "content": text,
+        "snippet": text.strip()[:500] or title,
+        "image_url": next((item["url"] for item in media if item["type"] == "photo" and item.get("url")), None),
+        "original_url": f"https://t.me/{handle}/{message_id}",
+        "published_at": date or datetime.utcnow(),
+        "external_message_id": f"{handle}/{message_id}",
+        "telegram_metadata": {
+            "entities": [item for item in entities if 0 <= item["offset"] < item["offset"] + item["length"] <= text_length],
+            "media": media,
+        },
+        "deleted": False,
     }
 
 
-def parse_telegram_channel(channel: str) -> List[Dict]:
-    """Basic wrapper returning list of drafts."""
+def _post_nodes(message, selector):
+    for node in message.select(selector):
+        for parent in node.parents:
+            if parent is message:
+                yield node
+                break
+            classes = set(parent.get("class", []))
+            if classes & _NESTED_PREVIEWS or "tgme_widget_message" in classes:
+                break
+
+
+def _preview_text(node):
+    chunks, entities = [], []
+    length = 0
+
+    def visit(child):
+        nonlocal length
+        if isinstance(child, Comment) or child.name in {"script", "style"}:
+            return
+        if isinstance(child, NavigableString) or child.name == "br":
+            text = str(child) if isinstance(child, NavigableString) else "\n"
+            chunks.append(text)
+            length += _utf16_length(text)
+            return
+        offset = length
+        for nested in child.children:
+            visit(nested)
+        entity_type = _HTML_ENTITIES.get(child.name)
+        if "tg-spoiler" in child.get("class", []):
+            entity_type = "spoiler"
+        if entity_type and length > offset:
+            url = _http_url(child.get("href")) if entity_type == "text_link" else None
+            if entity_type != "text_link" or url:
+                entities.append({"type": entity_type, "offset": offset, "length": length - offset, "url": url})
+
+    if node is not None:
+        visit(node)
+    return "".join(chunks), entities
+
+
+def _preview_media(message):
+    media = []
+    for node in _post_nodes(message, ".tgme_widget_message_photo_wrap, img.tgme_widget_message_photo"):
+        match = re.search(r"url\(['\"]?([^'\")]+)['\"]?\)", node.get("style", ""))
+        url = _http_url(node.get("src") or (match[1] if match else None))
+        media.append({"type": "photo", "url": url})
+    for selector, kind in (
+        (".tgme_widget_message_video_wrap, video.tgme_widget_message_video", "video"),
+        (".tgme_widget_message_voice", "voice"),
+        (".tgme_widget_message_document_wrap", "document"),
+        (".tgme_widget_message_poll", "poll"),
+    ):
+        if next(_post_nodes(message, selector), None) is not None:
+            media.append({"type": kind, "url": None})
+    return media
+
+
+def _parse_preview(handle: str, limit: int):
+    with httpx.Client(timeout=settings.DEFAULT_PARSE_TIMEOUT) as client:
+        response = client.get(f"https://t.me/s/{handle}")
+    if response.is_redirect:
+        return [], {"error": f"Публичный предпросмотр @{handle} недоступен. Проверьте актуальный адрес канала.",
+                    "status_code": response.status_code, "handle": handle}
+    if response.status_code != 200:
+        return [], {"error": f"Ошибка публичного предпросмотра Telegram: HTTP {response.status_code}",
+                    "status_code": response.status_code, "handle": handle}
+
+    soup = BeautifulSoup(response.text, "html.parser")
+    title = soup.select_one(".tgme_channel_info_header_title")
+    drafts = []
+    messages = soup.select("div.tgme_widget_message[data-post]")
+    if not title and not messages:
+        return [], {"error": f"Страница @{handle} не содержит публичной ленты Telegram.",
+                    "status_code": response.status_code, "handle": handle}
+    for message in messages:
+        channel, _, post = message["data-post"].partition("/")
+        message_id = telegram_message_id(post, handle) if channel.lower() == handle else None
+        if message_id is None:
+            continue
+        text, entities = _preview_text(next(_post_nodes(message, ".tgme_widget_message_text"), None))
+        time_node = message.select_one("time[datetime]")
+        try:
+            date = datetime.fromisoformat(time_node["datetime"]) if time_node else None
+        except ValueError:
+            date = None
+        draft = _make_draft(handle, message_id, text, date, entities, _preview_media(message))
+        if draft is not None:
+            drafts.append(draft)
+    drafts = drafts[-limit:]
+    return drafts, {"handle": handle, "provider": "preview", "items_count": len(drafts),
+                    "channel_title": title.get_text(strip=True) if title else handle, "status_code": 200}
+
+
+def _api_media(media):
+    if isinstance(media, types.MessageMediaPhoto) and isinstance(media.photo, types.Photo):
+        return [{"type": "photo", "url": None}]
+    if isinstance(media, types.MessageMediaDocument) and isinstance(media.document, types.Document):
+        mime = media.document.mime_type or ""
+        kind = mime.split("/", 1)[0] if mime.startswith(("audio/", "video/")) else "document"
+        if any(isinstance(attr, types.DocumentAttributeAudio) and attr.voice for attr in media.document.attributes):
+            kind = "voice"
+        if any(isinstance(attr, types.DocumentAttributeAnimated) for attr in media.document.attributes):
+            kind = "animation"
+        return [{"type": kind, "url": None}]
+    if isinstance(media, types.MessageMediaPoll):
+        return [{"type": "poll", "url": None}]
+    if isinstance(media, types.MessageMediaWebPage):
+        return [{"type": "webpage", "url": _http_url(getattr(media.webpage, "url", None))}]
+    return []
+
+
+def _api_post(handle, message):
+    if not isinstance(message, types.Message) or not message.post:
+        return None
+    entities = []
+    for entity in message.entities or []:
+        name = type(entity).__name__.removeprefix("MessageEntity")
+        if name not in _API_ENTITIES:
+            continue  # Includes MentionName, which contains a Telegram user ID.
+        url = _http_url(entity.url) if name == "TextUrl" else None
+        if name != "TextUrl" or url:
+            kind = {"Url": "url", "TextUrl": "text_link", "Strike": "strikethrough"}.get(name, name.lower())
+            entities.append({"type": kind, "offset": entity.offset, "length": entity.length, "url": url})
+    # Telegram puts captions in the same field as text posts. Never read message.fwd_from or sender details.
+    return _make_draft(handle, message.id, message.message or "", message.date, entities, _api_media(message.media))
+
+
+async def _parse_api(handle, limit, since_id, known_post_ids):
+    client = TelegramClient(
+        StringSession(settings.TELEGRAM_SESSION.get_secret_value()),
+        settings.TELEGRAM_API_ID, settings.TELEGRAM_API_HASH.get_secret_value(),
+        timeout=settings.DEFAULT_PARSE_TIMEOUT, request_retries=1, connection_retries=1,
+        flood_sleep_threshold=0, receive_updates=False,
+    )
+    try:
+        async with asyncio.timeout(max(30, settings.DEFAULT_PARSE_TIMEOUT * 4)):
+            await client.connect()
+            if not await client.is_user_authorized():
+                return [], {"error": "Сессия Telegram не авторизована", "handle": handle}
+            channel = await client.get_entity(f"@{handle}")
+            if not isinstance(channel, types.Channel) or not channel.broadcast:
+                return [], {"error": "Источник не является вещательным Telegram-каналом", "handle": handle}
+
+            posts = await client.get_messages(channel, min_id=since_id, reverse=bool(since_id), limit=limit)
+            drafts = [draft for post in posts if (draft := _api_post(handle, post)) is not None]
+            # Only an explicit lookup of stored IDs can confirm deletion. Gaps in history prove nothing.
+            present = {post.id for post in posts if isinstance(post, types.Message)}
+            to_check = sorted(known_post_ids - present)
+            deleted_ids = []
+            for offset in range(0, len(to_check), 100):
+                ids = to_check[offset:offset + 100]
+                found = await client.get_messages(channel, ids=ids)
+                if len(found) != len(ids):
+                    raise ValueError("Incomplete Telegram lookup")
+                for message_id, post in zip(ids, found):
+                    if post is not None and post.id != message_id:
+                        raise ValueError("Mismatched Telegram message ID")
+                    if post is None or isinstance(post, types.MessageEmpty):
+                        deleted_ids.append(message_id)
+
+            return drafts, {"handle": handle, "provider": "mtproto", "channel_title": channel.title,
+                            "items_count": len(drafts), "deleted_post_ids": deleted_ids}
+    finally:
+        await client.disconnect()
+
+
+def parse_telegram_detailed(
+    channel: str, *, use_api: bool = False, since_id: int = 0,
+    known_post_ids: set[int] | None = None, limit: int | None = None,
+) -> tuple[list[dict], dict]:
+    handle = extract_channel_handle(channel)
+    if not handle:
+        return [], {"error": "Укажите имя или ссылку на публичный Telegram-канал"}
+    limit = min(limit, settings.TELEGRAM_FETCH_LIMIT) if limit and limit > 0 else settings.TELEGRAM_FETCH_LIMIT
+    auth = settings.TELEGRAM_API_ID, settings.TELEGRAM_API_HASH, settings.TELEGRAM_SESSION
+    try:
+        if use_api and any(auth):
+            if not all(auth):
+                return [], {"error": "Настройте TELEGRAM_API_ID, TELEGRAM_API_HASH и TELEGRAM_SESSION", "handle": handle}
+            return asyncio.run(_parse_api(handle, limit, since_id, known_post_ids or set()))
+        return _parse_preview(handle, limit)
+    except Exception as error:
+        logger.warning("Telegram fetch failed for @%s (%s)", handle, type(error).__name__)
+        return [], {"error": "Не удалось получить посты Telegram", "handle": handle}
+
+
+def parse_telegram_channel(channel: str) -> list[dict]:
     drafts, _ = parse_telegram_detailed(channel)
     return drafts

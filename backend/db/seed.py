@@ -88,7 +88,7 @@ SOURCES = [
     ("web", "https://edition.cnn.com", "CNN", 20, 0.92, "США"),
     ("web", "https://www.wired.com", "Wired", 45, 0.89, "США"),
     # Telegram-каналы (toggleable)
-    ("telegram", "https://t.me/durov_code", "Код Дурова", 15, 0.78, "Россия"),
+    ("telegram", "https://t.me/kod_ru", "Код Дурова", 15, 0.78, "Россия"),
     ("telegram", "https://t.me/telegram", "Telegram News", 60, 0.85, "Мир"),
 ]
 

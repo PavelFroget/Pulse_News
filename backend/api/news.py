@@ -125,7 +125,7 @@ def get_news_detail(
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
     news = db.query(News).filter(News.id == news_id).first()
-    if not news or news.content_status == "deleted":
+    if not news or news.deleted:
         raise HTTPException(status_code=404, detail="Новость не найдена")
 
     news.views_count = (news.views_count or 0) + 1
@@ -151,7 +151,7 @@ def get_news_detail(
 @router.get("/{news_id}/similar", response_model=List[NewsOut])
 def get_similar_news(news_id: DatabaseId, limit: int = Query(4, ge=1, le=12), db: Session = Depends(get_db)):
     news = db.query(News).filter(News.id == news_id).first()
-    if not news:
+    if not news or news.deleted:
         raise HTTPException(status_code=404, detail="Новость не найдена")
 
     similar: List[News] = []
@@ -189,7 +189,7 @@ def get_ai_summary(
     current_user: User = Depends(get_current_user),
 ):
     news = db.query(News).filter(News.id == news_id).first()
-    if not news:
+    if not news or news.deleted:
         raise HTTPException(status_code=404, detail="Новость не найдена")
 
     role = current_user.role.name if current_user.role else "user"
@@ -224,7 +224,7 @@ def get_ai_summary(
 @router.get("/{news_id}/share", response_model=ShareInfo)
 def get_share_links(news_id: DatabaseId, base_url: Optional[str] = None, db: Session = Depends(get_db)):
     news = db.query(News).filter(News.id == news_id).first()
-    if not news:
+    if not news or news.deleted:
         raise HTTPException(status_code=404, detail="Новость не найдена")
 
     root = (base_url or FRONTEND_URL).rstrip("/")

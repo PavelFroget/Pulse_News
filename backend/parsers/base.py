@@ -314,7 +314,7 @@ class TelegramParser(BaseParser):
         from backend.parsers.telegram_parser import parse_telegram_detailed
 
         source_id = kwargs.get("source_id")
-        drafts, meta = parse_telegram_detailed(target)
+        drafts, meta = parse_telegram_detailed(target, limit=kwargs.get("limit"))
         if meta.get("error"):
             logger.warning("[TelegramParser] Error parsing %s: %s", target, meta["error"])
             return []
@@ -322,6 +322,7 @@ class TelegramParser(BaseParser):
         standardized = []
         for draft in drafts:
             item = self.standardize_item(draft, source_id=source_id)
+            item.update(content=draft["content"], telegram_metadata=draft["telegram_metadata"], deleted=draft["deleted"])
             if item["title"] and item["source_url"]:
                 standardized.append(item)
         return standardized
@@ -332,7 +333,7 @@ def get_parser_for_source(source_type: str, url: str = "") -> BaseParser:
     st = (source_type or "web").lower().strip()
     clean_u = (url or "").lower().strip()
 
-    if st == "telegram" or "t.me" in clean_u:
+    if st == "telegram" or urlparse(clean_u).hostname in {"t.me", "www.t.me", "telegram.me", "www.telegram.me"}:
         return TelegramParser()
     if st == "api" or clean_u.endswith(".json") or "/api/" in clean_u:
         return APIParser()

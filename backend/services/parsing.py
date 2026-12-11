@@ -25,6 +25,7 @@ from backend.db.models import Source
 from backend.db.session import DatabaseUnavailable
 from backend.parsers.base import get_parser_for_source
 from backend.parsers.runner import parse_source
+from backend.parsers.telegram_parser import extract_channel_handle
 
 logging.basicConfig(
     level=logging.INFO,
@@ -109,7 +110,7 @@ def sync_markdown_sources_to_db(db: Session, file_path: Optional[Path | str] = N
                 geo_scope=s_data["region"],
                 status="active",
                 legal_consent_flag=True,
-                telegram_channel_id=url.rsplit("/", 1)[-1] if s_data["type"] == "telegram" else None,
+                telegram_channel_id=(extract_channel_handle(url) or None) if s_data["type"] == "telegram" else None,
             )
             db.add(new_source)
             added_count += 1
@@ -168,6 +169,7 @@ def run_parsing(
         results: List[Dict[str, Any]] = []
         total_created = 0
         total_duplicates = 0
+        total_deleted = 0
         total_errors = 0
 
         for source in sources:
@@ -195,6 +197,7 @@ def run_parsing(
 
                 total_created += source_res["created"]
                 total_duplicates += source_res["duplicates"]
+                total_deleted += source_res.get("deleted", 0)
                 total_errors += int(bool(source_res["error"]))
 
                 logger.info(
@@ -232,6 +235,7 @@ def run_parsing(
             "sources_processed": len(sources),
             "created": total_created,
             "duplicates": total_duplicates,
+            "deleted": total_deleted,
             "errors": total_errors,
             "results": results,
             "dry_run": dry_run,
@@ -274,6 +278,7 @@ def main():
     parser.add_argument(
         "--include-telegram",
         action="store_true",
+        default=None,
         help="Include Telegram sources during parsing run",
     )
     parser.add_argument(
@@ -328,8 +333,9 @@ def main():
             from backend.parsers.runner import parse_all_telegram
 
             print("[CLI] Запуск сбора ТОЛЬКО Telegram-каналов...")
-            summary = parse_all_telegram(db=db)
-            print(f"[CLI] Завершено: обработано={summary['sources_processed']}, создано=+{summary['created']}, дубликаты={summary['duplicates']}")
+            summary = parse_all_telegram(db=db, dry_run=args.dry_run, limit=args.limit)
+            print(f"[CLI] Завершено: обработано={summary['sources_processed']}, создано=+{summary['created']}, "
+                  f"дубликаты={summary['duplicates']}, удалено={summary['deleted']}")
             return
 
         # Full run parsing

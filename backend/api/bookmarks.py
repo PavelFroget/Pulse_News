@@ -19,7 +19,8 @@ router = APIRouter(prefix="/bookmarks", tags=["Закладки"])
 def list_bookmarks(current_user: User = Depends(get_self_user), db: Session = Depends(get_db)):
     rows = (
         db.query(Bookmark)
-        .filter(Bookmark.user_id == current_user.id)
+        .join(Bookmark.news)
+        .filter(Bookmark.user_id == current_user.id, News.content_status != "deleted")
         .order_by(desc(Bookmark.created_at))
         .all()
     )
@@ -41,7 +42,7 @@ def add_bookmark(
 ):
     ensure_owner(payload.user_id, current_user)
     news = db.query(News).filter(News.id == payload.news_id).first()
-    if not news:
+    if not news or news.deleted:
         raise HTTPException(status_code=404, detail="Новость не найдена")
     existing = (
         db.query(Bookmark)
@@ -92,7 +93,8 @@ def export_bookmarks(
 
     rows = (
         db.query(Bookmark)
-        .filter(Bookmark.user_id == current_user.id)
+        .join(Bookmark.news)
+        .filter(Bookmark.user_id == current_user.id, News.content_status != "deleted")
         .order_by(desc(Bookmark.created_at))
         .limit(1000)
         .all()
