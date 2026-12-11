@@ -4,12 +4,13 @@ from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from backend.api import admin, auth, bookmarks, categories, health, languages, ml, news, parser, regions, sources, tags, users
+from backend.api import admin, ads, auth, bookmarks, categories, health, languages, ml, news, parser, regions, sources, tags, users
 from backend.app.config import settings
 from backend.db.database import SessionLocal, init_db
 from backend.db.session import DatabaseUnavailable, is_unavailable
@@ -98,6 +99,7 @@ app.add_middleware(
 
 for router in (
     health.router,
+    ads.router,
     auth.router,
     news.router,
     regions.router,
@@ -114,19 +116,52 @@ for router in (
     app.include_router(router, prefix=settings.API_PREFIX)
 
 
+request_logger = logging.getLogger("pulsenews.requests")
+
+
+def omit_rejected_access_line(record: logging.LogRecord) -> bool:
+    # Uvicorn's access line includes the client address and raw request target.
+    # The exception handlers below record the route template for rejected requests.
+    return not (isinstance(record.args, tuple) and len(record.args) == 5
+                and isinstance(record.args[4], int) and record.args[4] >= 400)
+
+
+logging.getLogger("uvicorn.access").addFilter(omit_rejected_access_line)
+
+
+def log_rejection(request: Request, status: int):
+    route = getattr(request.scope.get("route"), "path", "<unmatched>")
+    request_logger.warning("Request rejected: %s %s %d", request.method, route, status)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request: Request, error: StarletteHTTPException):
+    log_rejection(request, error.status_code)
+    return await http_exception_handler(request, error)
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, error: RequestValidationError):
-    if request.url.path.startswith(settings.API_PREFIX + "/auth/"):
-        # Validation inputs may contain credentials, including an entire login body.
-        detail = [{"loc": e["loc"], "type": e["type"], "msg": "Некорректное значение"}
-                  for e in error.errors()]
-        return JSONResponse({"detail": detail}, status_code=422)
-    return await request_validation_exception_handler(request, error)
+    log_rejection(request, 422)
+    detail = []
+    for item in error.errors():
+        # Extra field names can themselves contain private data.
+        location = item["loc"][:-1] if item["type"] == "extra_forbidden" else item["loc"]
+        detail.append({"loc": location, "type": item["type"], "msg": "Invalid value"})
+    return JSONResponse({"detail": detail}, status_code=422)
 
 
 @app.exception_handler(DatabaseUnavailable)
 @app.exception_handler(SQLAlchemyError)
 async def database_error(request: Request, error: Exception):
+    if isinstance(error, IntegrityError):
+        cause = error.orig
+        code = getattr(cause, "sqlstate", None) or getattr(cause, "pgcode", None)
+        if code in {"23505", "23503"} or getattr(cause, "sqlite_errorname", None) in {
+            "SQLITE_CONSTRAINT_UNIQUE", "SQLITE_CONSTRAINT_PRIMARYKEY", "SQLITE_CONSTRAINT_FOREIGNKEY"
+        }:
+            log_rejection(request, 409)
+            return JSONResponse({"detail": "Resource conflict"}, status_code=409)
     if is_unavailable(error):
         logger.warning("Database unavailable (%s)", type(error).__name__)
         if request.scope.get("endpoint") is health.check_health:

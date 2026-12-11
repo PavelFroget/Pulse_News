@@ -179,6 +179,7 @@ class News(Base):
     snippet = Column(String(600), nullable=True)
     image_url = Column(String(1000), nullable=True)
     original_url = Column(String(1000), nullable=False)
+    original_url_key = Column(String(64), unique=True, index=True, nullable=True)
     content_hash = Column(String(64), unique=True, index=True, nullable=False)
     published_at = Column(DateTime, nullable=False, index=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
@@ -260,3 +261,10 @@ class SavedFilter(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     user = relationship("User", back_populates="saved_filters")
+
+
+class NewsFingerprint(Base):
+    __tablename__ = "news_hashes"
+
+    news_id = Column(Integer, ForeignKey("news.id", ondelete="CASCADE"), primary_key=True)
+    vector = Column(JSON, nullable=False)

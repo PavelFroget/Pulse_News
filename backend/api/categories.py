@@ -3,7 +3,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from backend.app.schemas import CategoryCreate, CategoryOut, CategoryUpdate
+from backend.app.schemas import DatabaseId, CategoryCreate, CategoryOut, CategoryUpdate
 from backend.app.security import require_admin
 from backend.db.database import get_db
 from backend.db.models import Category, News
@@ -17,7 +17,7 @@ def list_categories(db: Session = Depends(get_db)):
 
 
 @router.get("/{category_id}", response_model=CategoryOut)
-def get_category(category_id: int, db: Session = Depends(get_db)):
+def get_category(category_id: DatabaseId, db: Session = Depends(get_db)):
     category = db.query(Category).filter(Category.id == category_id).first()
     if not category:
         raise HTTPException(status_code=404, detail="Категория не найдена")
@@ -36,7 +36,7 @@ def create_category(payload: CategoryCreate, db: Session = Depends(get_db), _=De
 
 
 @router.put("/{category_id}", response_model=CategoryOut)
-def update_category(category_id: int, payload: CategoryUpdate, db: Session = Depends(get_db), _=Depends(require_admin)):
+def update_category(category_id: DatabaseId, payload: CategoryUpdate, db: Session = Depends(get_db), _=Depends(require_admin)):
     category = db.query(Category).filter(Category.id == category_id).first()
     if not category:
         raise HTTPException(status_code=404, detail="Категория не найдена")
@@ -51,7 +51,7 @@ def update_category(category_id: int, payload: CategoryUpdate, db: Session = Dep
 
 
 @router.delete("/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_category(category_id: int, db: Session = Depends(get_db), _=Depends(require_admin)):
+def delete_category(category_id: DatabaseId, db: Session = Depends(get_db), _=Depends(require_admin)):
     category = db.query(Category).filter(Category.id == category_id).first()
     if not category:
         raise HTTPException(status_code=404, detail="Категория не найдена")

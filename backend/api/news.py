@@ -1,13 +1,13 @@
 import json
 import urllib.parse
 from datetime import date, datetime, timedelta
-from typing import List, Optional
+from typing import Annotated, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import desc, or_
 from sqlalchemy.orm import Session
 
-from backend.app.schemas import AiSummaryResponse, NewsFeedResponse, NewsOut, ShareInfo
+from backend.app.schemas import DatabaseId, AiSummaryResponse, NewsFeedQuery, NewsFeedResponse, NewsOut, ShareInfo
 from backend.app.security import get_current_user, get_current_user_optional
 from backend.db.database import get_db
 from backend.db.models import Bookmark, News, Tag, User, ViewHistory
@@ -51,20 +51,12 @@ def _diversify(items: List[News], max_in_row: int = 2) -> List[News]:
 
 @router.get("", response_model=NewsFeedResponse)
 def get_news_feed(
-    page: int = Query(1, ge=1),
-    limit: int = Query(12, ge=1, le=50),
-    query: Optional[str] = None,
-    category_id: Optional[int] = None,
-    tag_id: Optional[int] = None,
-    region_id: Optional[int] = None,
-    language_code: Optional[str] = None,
-    source_id: Optional[int] = None,
-    date_from: Optional[datetime] = None,
-    date_to: Optional[datetime] = None,
-    sort_by: str = Query("recent", pattern="^(recent|popular|recommendations)$"),
+    filters: Annotated[NewsFeedQuery, Query()],
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
+    page = filters.cursor or filters.page
+    limit = filters.limit
     q = db.query(News).filter(
         News.content_status == "active",
         News.canonical_news_id.is_(None),
@@ -78,27 +70,27 @@ def get_news_feed(
         except (ValueError, TypeError):
             pass
 
-    if category_id:
-        q = q.filter(News.category_id == category_id)
-    if tag_id:
-        q = q.filter(News.tags.any(Tag.id == tag_id))
-    if region_id:
-        q = q.filter(News.region_id == region_id)
-    if language_code:
-        q = q.filter(News.language_code == language_code.lower())
-    if source_id:
-        q = q.filter(News.source_id == source_id)
-    if date_from:
-        q = q.filter(News.published_at >= date_from)
-    if date_to:
-        q = q.filter(News.published_at <= date_to)
-    if query and query.strip():
-        pattern = f"%{query.strip()}%"
+    if filters.category_id:
+        q = q.filter(News.category_id == filters.category_id)
+    if filters.tag_id:
+        q = q.filter(News.tags.any(Tag.id == filters.tag_id))
+    if filters.region_id:
+        q = q.filter(News.region_id == filters.region_id)
+    if filters.language_code:
+        q = q.filter(News.language_code == filters.language_code.lower())
+    if filters.source_id:
+        q = q.filter(News.source_id == filters.source_id)
+    if filters.date_from:
+        q = q.filter(News.published_at >= filters.date_from)
+    if filters.date_to:
+        q = q.filter(News.published_at <= filters.date_to)
+    if filters.query and filters.query.strip():
+        pattern = f"%{filters.query.strip()}%"
         q = q.filter(or_(News.title.ilike(pattern), News.content.ilike(pattern), News.snippet.ilike(pattern)))
 
-    if sort_by == "popular":
+    if filters.sort_by == "popular":
         q = q.order_by(desc(News.views_count), desc(News.published_at))
-    elif sort_by == "recommendations" and current_user and current_user.preferences:
+    elif filters.sort_by == "recommendations" and current_user and current_user.preferences:
         try:
             fav_tags = json.loads(current_user.preferences.favorite_tags or "[]")
         except (ValueError, TypeError):
@@ -128,7 +120,7 @@ def get_news_feed(
 
 @router.get("/{news_id}", response_model=NewsOut)
 def get_news_detail(
-    news_id: int,
+    news_id: DatabaseId,
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
@@ -157,7 +149,7 @@ def get_news_detail(
 
 
 @router.get("/{news_id}/similar", response_model=List[NewsOut])
-def get_similar_news(news_id: int, limit: int = Query(4, ge=1, le=12), db: Session = Depends(get_db)):
+def get_similar_news(news_id: DatabaseId, limit: int = Query(4, ge=1, le=12), db: Session = Depends(get_db)):
     news = db.query(News).filter(News.id == news_id).first()
     if not news or news.deleted:
         raise HTTPException(status_code=404, detail="Новость не найдена")
@@ -192,7 +184,7 @@ def get_similar_news(news_id: int, limit: int = Query(4, ge=1, le=12), db: Sessi
 
 @router.post("/{news_id}/summary", response_model=AiSummaryResponse)
 def get_ai_summary(
-    news_id: int,
+    news_id: DatabaseId,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -230,7 +222,7 @@ def get_ai_summary(
 
 
 @router.get("/{news_id}/share", response_model=ShareInfo)
-def get_share_links(news_id: int, base_url: Optional[str] = None, db: Session = Depends(get_db)):
+def get_share_links(news_id: DatabaseId, base_url: Optional[str] = None, db: Session = Depends(get_db)):
     news = db.query(News).filter(News.id == news_id).first()
     if not news or news.deleted:
         raise HTTPException(status_code=404, detail="Новость не найдена")

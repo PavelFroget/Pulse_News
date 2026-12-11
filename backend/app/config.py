@@ -4,7 +4,9 @@ from pathlib import Path
 from pydantic import Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 
+from backend.config.ads import AdTarget, BillboardId
 from backend.config.database import DatabaseSettings
+from backend.config.dedup import DedupSettings
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -15,7 +17,7 @@ def _bool(value: str | None, default: bool = False) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
-class Settings(DatabaseSettings):
+class Settings(DatabaseSettings, DedupSettings):
     PROJECT_NAME: str = "PulseNews — агрегатор новостей"
     VERSION: str = "1.0.0"
     API_PREFIX: str = "/api"
@@ -45,6 +47,8 @@ class Settings(DatabaseSettings):
     TELEGRAM_FETCH_LIMIT: int = Field(default=35, ge=1, le=200)
     DEMO_MODE: bool = _bool(os.getenv("DEMO_MODE"), True)
     CORS_ORIGINS: str = os.getenv("CORS_ORIGINS", "*")
+
+    AD_REDIRECT_TARGETS: dict[BillboardId, AdTarget] = Field(default_factory=dict)
 
     # --- Security & Rate Limiting (Brute-force protection) ---
     AUTH_RATE_LIMIT_ENABLED: bool = _bool(os.getenv("AUTH_RATE_LIMIT_ENABLED"), True)

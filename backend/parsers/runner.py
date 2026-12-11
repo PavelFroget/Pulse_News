@@ -17,14 +17,21 @@ from backend.db.session import DatabaseUnavailable
 from backend.ml_models.service import analyze
 from backend.parsers.base import BaseParser
 from backend.parsers.telegram_parser import extract_channel_handle, parse_telegram_detailed, telegram_message_id
+from backend.db.models import Category, Language, News, NewsFingerprint, Region, Source, Tag
+from backend.db.session import DatabaseUnavailable
+from backend.ml_models import dedup
+from backend.ml_models.service import analyze
+from backend.parsers.base import BaseParser
+from backend.parsers.telegram_parser import extract_channel_handle, parse_telegram_detailed
 from backend.parsers.web_parser import enrich_draft_if_needed, parse_web_source_detailed
 
 logger = logging.getLogger("pulsenews.runner")
 
 
-def content_hash(title: str, content: str) -> str:
-    normalized = re.sub(r"\s+", " ", f"{title} {content[:300]}".lower()).strip()
-    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+def _content_hash(key: str, title: str, content: str) -> str:
+    # Different URLs may carry the same text. Keep separate records so their origins
+    # and deletion status remain trackable, even when the records share a cluster.
+    return hashlib.sha256(f"{key}\n{title}\n{content}".encode()).hexdigest()
 
 
 def _get_or_create_category(db: Session, name: str) -> Category:
@@ -60,15 +67,19 @@ class DraftResult:
     news: News | None = None
 
 
-def _existing_telegram_post(db: Session, url: str, external_id: str | None) -> News | None:
-    match = News.original_url == url
-    if external_id and "/" in external_id:
-        canonical = external_id.lower()
-        # Older parsers could retain case in the URL or use an underscore in the ID.
-        match |= News.source.has(type="telegram") & func.lower(News.external_message_id).in_(
-            [canonical, canonical.replace("/", "_", 1)]
-        )
-    return db.query(News).filter(match).order_by(News.id).first()
+def _fingerprint(
+    db: Session, title: str, content: str, published_at: datetime | None = None,
+) -> tuple[dedup.Fingerprint | None, tuple[News, float] | None]:
+    if settings.DEDUP_MODE == "off":
+        return None, None
+    try:
+        vector = dedup.vectorize(title, content)
+        return vector, dedup.near_duplicate(db, vector, published_at) if published_at else None
+    except (DatabaseUnavailable, SQLAlchemyError):
+        raise
+    except Exception as error:
+        logger.warning("Text deduplication failed (%s); using URL identity only", type(error).__name__)
+        return None, None
 
 
 def _process_draft(
@@ -77,53 +88,52 @@ def _process_draft(
 ) -> DraftResult | None:
     title = (draft.get("title") or "").strip()
     url = (draft.get("original_url") or draft.get("source_url") or "").strip()
-    if not title or not url or len(url) > 1000 or draft.get("deleted"):
+    key = dedup.url_key(url) if len(url) <= 1000 else None
+    if not title or key is None:
         return None
 
     draft["original_url"] = url
-    telegram = draft.get("telegram_metadata") is not None or (source is not None and source.type == "telegram")
-    external_id = draft.get("external_message_id")
-    existing = (
-        _existing_telegram_post(db, url, external_id) if telegram
-        else db.query(News).filter(News.original_url == url).first()
-    )
+    existing = dedup.exact_duplicate(db, url, key)
     existing_content = (existing.content or "") if existing is not None else ""
     can_extend = (
         existing is not None and existing.content_status != "deleted"
         and source is not None and existing.source_id == source.id
     )
-    if not telegram and enrich and (existing is None or (can_extend and not existing_content) or (preview and len(existing_content) < 300)):
+    if enrich and (existing is None or (can_extend and not existing_content) or (preview and len(existing_content) < 300)):
         enrich_draft_if_needed(draft)
 
-    content = draft.get("content") or ""
-    if not telegram:
-        content = content.strip()
-        draft["content"] = content
-    # Identical Telegram captions can belong to different posts and be deleted independently.
-    digest = hashlib.sha256(f"telegram:{url}".encode()).hexdigest() if telegram else content_hash(title, content)
-    hash_match = None if telegram else db.query(News).filter(News.content_hash == digest).first()
-    existing = existing or hash_match
+    content = (draft.get("content") or "").strip()
+    draft["content"] = content
     raw_date = str(draft["published_at"]) if draft.get("published_at") else None
     analysis = analyze(title, content, raw_date=raw_date) if existing is None or preview else {}
 
     if existing is not None:
         status = "duplicate"
-        if (
-            persist and can_extend and not telegram and len(content) > len(existing_content) + 100
-            and (hash_match is None or hash_match.id == existing.id)
-        ):
+        if persist and can_extend and len(content) > len(existing_content) + 100:
             existing.content = content
             if not existing.snippet or existing.snippet == existing.title:
                 existing.snippet = (draft.get("snippet") or content)[:500]
             if not existing.image_url and draft.get("image_url"):
                 existing.image_url = draft.get("image_url")
-            existing.content_hash = digest
+            existing.content_hash = _content_hash(key, existing.title, content)
+            vector, _ = _fingerprint(db, existing.title, content)
+            stored = db.get(NewsFingerprint, existing.id)
+            if vector is not None:
+                db.merge(NewsFingerprint(news_id=existing.id, vector=vector))
+            elif stored is not None:
+                db.delete(stored)
             db.flush()
             status = "updated"
         return DraftResult(analysis, status, True, existing)
 
+    published_at = analysis["published_at"]
+    vector, candidate = _fingerprint(db, title, content, published_at)
+    canonical = candidate[0] if candidate and settings.DEDUP_MODE == "apply" else None
+    if candidate:
+        logger.info("near_duplicate mode=%s source_id=%s canonical_id=%s similarity=%.3f",
+                    settings.DEDUP_MODE, source.id if source is not None else None, candidate[0].id, candidate[1])
     if not persist:
-        return DraftResult(analysis, "preview")
+        return DraftResult(analysis, "duplicate" if canonical is not None else "preview", canonical is not None)
 
     assert source is not None
     language = db.query(Language).filter(Language.code == analysis["language"]).first()
@@ -139,8 +149,9 @@ def _process_draft(
         snippet=(draft.get("snippet") or content or title)[:500],
         image_url=draft.get("image_url"),
         original_url=url,
-        content_hash=digest,
-        published_at=analysis["published_at"],
+        original_url_key=key,
+        content_hash=_content_hash(key, title, content),
+        published_at=published_at,
         language_code=language.code if language else analysis["language"],
         is_explicit=analysis["is_explicit"],
         clickbait_score=analysis["clickbait_score"],
@@ -153,67 +164,23 @@ def _process_draft(
         with _savepoint(db):
             db.add(news)
             news.tags = tags
+            if canonical is not None:
+                dedup.cluster_news(canonical, news)
             db.flush()
+            if vector is not None:
+                db.add(NewsFingerprint(news_id=news.id, vector=vector))
     except IntegrityError:
-        existing = db.query(News).filter(News.content_hash == digest).first()
+        existing = dedup.exact_duplicate(db, url, key)
         if existing is None:
             raise
         return DraftResult(analysis, "duplicate", True, existing)
-    return DraftResult(analysis, "inserted", news=news)
+    return DraftResult(analysis, "duplicate" if canonical is not None else "inserted", canonical is not None, news)
 
 
 def save_draft(db: Session, source: Source, draft: Dict) -> Optional[News]:
-    """Persist a parsed draft and return it if it was newly inserted."""
+    """Persist a parsed draft; only return a new representative visible in the feed."""
     result = _process_draft(db, source, draft, persist=True)
     return result.news if result is not None and not result.duplicate else None
-
-
-def _telegram_source(db: Session, source: Source, limit: int | None):
-    target = source.telegram_channel_id or source.url
-    handle = extract_channel_handle(target)
-    known = {}
-    since_id = 0
-    if handle and settings.TELEGRAM_SESSION:
-        posts = db.query(News.id, News.external_message_id, News.content_status).filter(
-            News.source_id == source.id, News.external_message_id.is_not(None),
-        )
-        for news_id, external_id, status in posts:
-            post_id = telegram_message_id(external_id, handle)
-            if post_id is not None:
-                since_id = max(since_id, post_id)
-                if status != "deleted":
-                    known.setdefault(post_id, []).append(news_id)
-    drafts, meta = parse_telegram_detailed(
-        target, use_api=True, since_id=since_id, known_post_ids=set(known), limit=limit,
-    )
-    deleted_posts = meta.get("deleted_post_ids", []) if meta.get("provider") == "mtproto" else []
-    deleted_ids = [news_id for post_id in deleted_posts for news_id in known.get(post_id, [])]
-    return drafts, meta, deleted_ids
-
-
-def _mark_deleted(db: Session, source: Source, ids: list[int]) -> int:
-    if not ids:
-        return 0
-    # Batch the lookup to stay within SQLite's SQL parameter limit.
-    clusters = set()
-    count = 0
-    for offset in range(0, len(ids), 300):
-        for news in db.query(News).filter(News.source_id == source.id, News.id.in_(ids[offset:offset + 300])):
-            if news.deleted:
-                continue
-            news.content_status = "deleted"
-            count += 1
-            if news.cluster_id is not None and news.canonical_news_id is None:
-                clusters.add(news.cluster_id)
-    db.flush()
-    for cluster_id in clusters:
-        members = db.query(News).filter(News.cluster_id == cluster_id, News.content_status == "active").order_by(News.id).all()
-        if members:
-            members[0].canonical_news_id = None
-            for member in members[1:]:
-                member.canonical_news_id = members[0].id
-    db.flush()
-    return count
 
 
 def parse_source(
@@ -236,14 +203,13 @@ def parse_source(
                 "duplicates": 0,
                 "items": [],
             }
-        drafts, meta, deleted_ids = _telegram_source(db, source, limit)
+        drafts, meta = parse_telegram_detailed(source.telegram_channel_id or source.url)
     elif web_parser is not None:
         drafts, meta = web_parser.parse(source.url, source_id=source.id, limit=limit), {}
     else:
         drafts, meta = parse_web_source_detailed(source.url, source.type)
     if meta.get("error"):
-        # Leave a Telegram source eligible for the next poll after a temporary API failure.
-        if not dry_run and source.type != "telegram":
+        if not dry_run:
             source.status = "error"
             db.flush()
         return {"source_id": source.id, "source": source.name, "type": source.type,
@@ -255,8 +221,7 @@ def parse_source(
     created = 0
     duplicates = 0
     saved_items = []
-    seen_urls: set[str] = set()
-    seen_hashes: set[str] = set()
+    seen: set[str | None] = set()
 
     for draft in drafts:
         result = _process_draft(db, source, draft, persist=not dry_run, enrich=not dry_run)
@@ -266,14 +231,11 @@ def parse_source(
             duplicates += 1
             continue
         if dry_run:
-            url = draft["original_url"]
-            digest = content_hash(draft["title"].strip(), draft.get("content") or "")
-            if url in seen_urls or (source.type != "telegram" and digest in seen_hashes):
+            key = dedup.url_key(draft["original_url"])
+            if key in seen:
                 duplicates += 1
                 continue
-            seen_urls.add(url)
-            if source.type != "telegram":
-                seen_hashes.add(digest)
+            seen.add(key)
         created += 1
         if result.news is not None:
             saved = result.news
@@ -547,7 +509,6 @@ def test_parse_url(
                 "status": result.status,
                 "saved_news_id": result.news.id if result.news is not None else None,
                 "is_duplicate": result.duplicate,
-                "telegram_metadata": draft.get("telegram_metadata"),
             })
 
         if save_to_db and source:

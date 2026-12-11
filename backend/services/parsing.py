@@ -5,7 +5,7 @@ DoD Requirements:
 - CLI execution via: python -m backend.services.parsing [options]
 - Config parsing from info/Источники_для_парсинга.md
 - Rate limiting, User-Agent, retries with backoff
-- Deduplication by URL / content_hash
+- Deduplication by normalized URL and text similarity
 - ML classification, tagging, region/language persistence
 - Error isolation: broken sources do not crash the run.
 """
@@ -25,7 +25,6 @@ from backend.db.models import Source
 from backend.db.session import DatabaseUnavailable
 from backend.parsers.base import get_parser_for_source
 from backend.parsers.runner import parse_source
-from backend.parsers.telegram_parser import extract_channel_handle
 
 logging.basicConfig(
     level=logging.INFO,
@@ -133,7 +132,7 @@ def run_parsing(
 
     1. Gathers active sources (filtered by ID / telegram toggle).
     2. Runs dedicated BaseParser instance for each source with rate limiting, User-Agent & retry.
-    3. Handles deduplication by post URL for Telegram; URL and content hash for web.
+    3. Handles deduplication by URL and text similarity.
     4. Applies ML classification (category, region, language, tags, clickbait).
     5. Persists news records to DB with error isolation (failure of 1 source does not abort the run).
     """
@@ -197,7 +196,6 @@ def run_parsing(
 
                 total_created += source_res["created"]
                 total_duplicates += source_res["duplicates"]
-                total_deleted += source_res.get("deleted", 0)
                 total_errors += int(bool(source_res["error"]))
 
                 logger.info(

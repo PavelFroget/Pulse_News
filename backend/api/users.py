@@ -1,11 +1,12 @@
 import json
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from backend.app.schemas import (
+    DatabaseId,
     NewsOut,
     SavedFilterCreate,
     SavedFilterOut,
@@ -72,7 +73,7 @@ def update_preferences(
 
 @router.get("/history", response_model=List[NewsOut])
 def get_history(
-    limit: int = 50,
+    limit: int = Query(50, ge=0),
     current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
@@ -127,7 +128,7 @@ def create_saved_filter(
 
 @router.delete("/saved-filters/{filter_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_saved_filter(
-    filter_id: int,
+    filter_id: DatabaseId,
     current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
