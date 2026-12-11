@@ -14,7 +14,7 @@ from backend.app.schemas import (
 )
 from backend.app.security import ensure_owner, get_self_user
 from backend.db.database import get_db
-from backend.db.models import SavedFilter, User, UserPreference, ViewHistory
+from backend.db.models import News, SavedFilter, User, UserPreference, ViewHistory
 
 router = APIRouter(prefix="/users", tags=["Профиль пользователя"])
 
