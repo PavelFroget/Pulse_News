@@ -2,13 +2,14 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from secrets import token_urlsafe
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 os.environ.update(DATABASE_URL=f"sqlite:///{Path(tempfile.mkdtemp(prefix='premium-qa-'), 'test.db').as_posix()}",
                   SEED_ON_START="false", ENABLE_SCHEDULER="false", DEMO_MODE="true",
-                  SECRET_KEY="premium-tests-secret-at-least-32-characters")
+                  SECRET_KEY=token_urlsafe(32))
 
 import pytest
 from fastapi.testclient import TestClient

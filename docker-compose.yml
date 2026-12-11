@@ -6,23 +6,16 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     container_name: pulsenews-backend
+    env_file:
+      - path: .env
+        required: false
     environment:
-      DB_TIMEOUT: ${DB_TIMEOUT:-3}
-      POOL_SIZE: ${POOL_SIZE:-5}
-      POOL_RECYCLE: ${POOL_RECYCLE:-1800}
-      RECONNECT_BACKOFF: ${RECONNECT_BACKOFF:-0.5}
       DATABASE_URL: sqlite:////data/news.db
-      SECRET_KEY: ${SECRET_KEY:-pulsenews-compose-secret-change-me-2026}
-      SEED_ON_START: "true"
-      ENABLE_SCHEDULER: "true"
-      ENABLE_TELEGRAM_PARSING: ${ENABLE_TELEGRAM_PARSING:-false}
-      DEMO_MODE: "true"
-      CORS_ORIGINS: "*"
-      ACCESS_TOKEN_EXPIRE_MINUTES: "15"
+      PORT: "8000"
     volumes:
       - news_data:/data
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
@@ -40,7 +33,7 @@ services:
       backend:
         condition: service_healthy
     ports:
-      - "5173:80"
+      - "127.0.0.1:5173:80"
     restart: unless-stopped
 
 volumes:
