@@ -7,8 +7,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import desc, or_
 from sqlalchemy.orm import Session
 
-from backend.app.schemas import DatabaseId, AiSummaryResponse, NewsFeedQuery, NewsFeedResponse, NewsOut, ShareInfo
-from backend.app.security import get_current_user, get_current_user_optional, premium_access
+from backend.app.idempotency import RequestKey, idempotent
+from backend.app.schemas import AiSummaryResponse, DatabaseId, NewsCreate, NewsFeedQuery, NewsFeedResponse, NewsOut, ShareInfo
+from backend.app.security import get_current_user, get_current_user_optional, premium_access, require_admin
 from backend.db.database import get_db
 from backend.db.models import Bookmark, Category, News, Region, Source, Tag, User, ViewHistory
 from backend.ml_models import dedup
