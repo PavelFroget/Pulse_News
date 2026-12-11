@@ -3,7 +3,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from backend.app.schemas import RegionCreate, RegionOut, RegionUpdate
+from backend.app.schemas import DatabaseId, RegionCreate, RegionOut, RegionUpdate
 from backend.app.security import require_admin
 from backend.db.database import get_db
 from backend.db.models import News, Region
@@ -17,7 +17,7 @@ def list_regions(db: Session = Depends(get_db)):
 
 
 @router.get("/{region_id}", response_model=RegionOut)
-def get_region(region_id: int, db: Session = Depends(get_db)):
+def get_region(region_id: DatabaseId, db: Session = Depends(get_db)):
     region = db.query(Region).filter(Region.id == region_id).first()
     if not region:
         raise HTTPException(status_code=404, detail="Регион не найден")
@@ -36,7 +36,7 @@ def create_region(payload: RegionCreate, db: Session = Depends(get_db), _=Depend
 
 
 @router.put("/{region_id}", response_model=RegionOut)
-def update_region(region_id: int, payload: RegionUpdate, db: Session = Depends(get_db), _=Depends(require_admin)):
+def update_region(region_id: DatabaseId, payload: RegionUpdate, db: Session = Depends(get_db), _=Depends(require_admin)):
     region = db.query(Region).filter(Region.id == region_id).first()
     if not region:
         raise HTTPException(status_code=404, detail="Регион не найден")
@@ -48,7 +48,7 @@ def update_region(region_id: int, payload: RegionUpdate, db: Session = Depends(g
 
 
 @router.delete("/{region_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_region(region_id: int, db: Session = Depends(get_db), _=Depends(require_admin)):
+def delete_region(region_id: DatabaseId, db: Session = Depends(get_db), _=Depends(require_admin)):
     region = db.query(Region).filter(Region.id == region_id).first()
     if not region:
         raise HTTPException(status_code=404, detail="Регион не найден")

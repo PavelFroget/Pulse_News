@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
-from backend.app.schemas import BookmarkCreate, BookmarkOut, NewsOut
+from backend.app.schemas import DatabaseId, BookmarkCreate, BookmarkOut, NewsOut
 from backend.app.security import ensure_owner, get_self_user
 from backend.db.database import get_db
 from backend.db.models import Bookmark, News, User
@@ -64,7 +64,7 @@ def add_bookmark(
 
 @router.delete("/{news_id}", status_code=status.HTTP_200_OK)
 def remove_bookmark(
-    news_id: int,
+    news_id: DatabaseId,
     current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
