@@ -19,7 +19,7 @@ jobs:
           cache: pip
           cache-dependency-path: qa/backend/requirements-lint.txt
       - run: python -m pip install -r qa/backend/requirements-lint.txt
-      - run: ruff check backend
+      - run: ruff check backend qa/load
 
   backend-build:
     runs-on: ubuntu-latest

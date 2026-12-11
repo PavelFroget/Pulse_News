@@ -7,12 +7,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.api import admin, ads, auth, bookmarks, categories, health, languages, ml, news, parser, regions, sources, subscriptions, tags, users
 from backend.app.config import settings
-from backend.db.database import SessionLocal, init_db
+from backend.db import database
 from backend.db.session import DatabaseUnavailable, is_unavailable
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -20,22 +21,30 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 logger = logging.getLogger("pulsenews.db")
 
 
-def initialize():
-    init_db()
-    from backend.db.seed import seed_plans
+def _initialize_database(bind=None):
+    database.init_db(bind)
 
-    with SessionLocal.begin() as db:
-        seed_plans(db)
-    if not settings.DEMO_MODE:
-        from backend.db.seed import disable_default_demo_accounts
+    from backend.db.seed import disable_default_demo_accounts, seed_database, seed_plans
 
-        with SessionLocal.begin() as db:
+    session = database.SessionLocal() if bind is None else database.SessionLocal(bind=bind)
+    with session as db:
+        if not settings.DEMO_MODE:
             disable_default_demo_accounts(db)
-    if settings.SEED_ON_START:
-        from backend.db.seed import seed_database
-
-        with SessionLocal() as db:
+        if settings.SEED_ON_START:
             seed_database(db)
+        else:
+            seed_plans(db)
+            db.commit()
+
+
+def initialize():
+    if database.engine.dialect.name == "postgresql":
+        # Serialize schema/catalog initialization across cold starts and revisions.
+        with database.engine.begin() as conn:
+            conn.execute(text("SELECT pg_advisory_xact_lock(344028631877)"))
+            _initialize_database(conn)
+    else:
+        _initialize_database()
 
 
 async def try_initialize(app):
@@ -190,6 +199,8 @@ async def database_error(request: Request, error: Exception):
     return JSONResponse({"detail": "Ошибка базы данных"}, status_code=500)
 
 
-@app.get("/", include_in_schema=False)
 def root():
     return {"service": "PulseNews API", "docs": "/api/docs", "health": "/api/health"}
+
+
+app.get("/", include_in_schema=False)(root)

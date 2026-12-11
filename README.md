@@ -4,7 +4,7 @@
 
 Сервис собирает новости с сайтов и публичных страниц Telegram, классифицирует их и формирует ленту с фильтрами, закладками и краткими пересказами.
 
-- **Бэкенд:** Python 3.11+, FastAPI, SQLAlchemy, Pydantic, PyJWT, SQLite.
+- **Бэкенд:** Python 3.11+, FastAPI, SQLAlchemy, Pydantic, PyJWT; SQLite для обычного запуска, PostgreSQL 16 для нагрузочной проверки.
 - **Интерфейс:** React 18, Vite, Tailwind CSS. Для запуска без Docker нужен Node.js 22+ с npm.
 - **Развёртывание и проверки:** Docker Compose, Nginx и GitHub Actions.
 
@@ -58,6 +58,7 @@ Vite проксирует `/api` на `127.0.0.1:8000`. Для проверки 
 | `DATABASE_URL`, `DB_PATH`, `REQUIRE_POSTGRES` | DSN, путь локальной SQLite и проверка, что задан PostgreSQL DSN, если он обязателен. |
 | `ENABLE_SCHEDULER`, `ENABLE_TELEGRAM_PARSING` | Фоновые задачи и парсинг Telegram выключены по умолчанию. Настройка источников и опционального доступа через API описана в [инструкции по Telegram](backend/docs/telegram/README.md). |
 | `CORS_ORIGINS` | Origin через запятую; пусто — без межсайтового доступа. `*` предназначен для локального запуска. |
+| `API_RATE_LIMIT_ENABLED`, `FEED_CACHE_TTL_SECONDS` | До 60 запросов с авторизацией в скользящую минуту на аккаунт, общий лимит для всех сессий (429 и `Retry-After` при превышении); TTL кэша стандартной анонимной ленты. |
 | `PAYMENT_MODE`, `PAYMENT_WEBHOOK_SECRET` | `test` включает локальную имитацию платежей без списаний, `disabled` отключает её. Секрет задайте только для проверки подписанных тестовых уведомлений. |
 | `AD_REDIRECT_TARGETS`, `DEDUP_*` | Настройки [перехода по рекламным заглушкам](backend/docs/ads/README.md) и [дедупликации](backend/docs/dedup/README.md). |
 
@@ -79,7 +80,7 @@ Vite проксирует `/api` на `127.0.0.1:8000`. Для проверки 
 
 ```sh
 python -m pip install -r qa/backend/requirements-qa.txt -r qa/backend/requirements-lint.txt
-python -m ruff check backend
+python -m ruff check backend qa/load
 python -m pytest -c qa/backend/pytest.ini qa/backend/test_*.py
 ```
 
@@ -91,3 +92,5 @@ python -m pytest -c qa/backend/pytest.ini @tests
 ```
 
 Бэкенд-тесты используют временную SQLite. `npm run build` из `frontend/` проверяет, что интерфейс собирается.
+
+[Нагрузочный сценарий и результаты](qa/load/README.md) описывают отдельный запуск на двух репликах с PostgreSQL.

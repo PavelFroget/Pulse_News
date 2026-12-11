@@ -57,6 +57,8 @@ class Settings(DatabaseSettings, DedupSettings):
     AUTH_MAX_FAILED_ATTEMPTS: int = 5
     AUTH_LOCKOUT_SECONDS: int = 300
     AUTH_ATTEMPT_WINDOW_SECONDS: int = 300
+    API_RATE_LIMIT_ENABLED: bool = True
+    FEED_CACHE_TTL_SECONDS: int = Field(default=0, ge=0, le=60)
 
     # --- Crawler ---
     DEFAULT_PARSE_TIMEOUT: int = 10

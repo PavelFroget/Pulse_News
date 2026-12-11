@@ -1,15 +1,23 @@
 import json
 import urllib.parse
 from datetime import date, datetime, timedelta
+from time import monotonic
 from typing import Annotated, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.routing import APIRoute
 from sqlalchemy import desc, or_
 from sqlalchemy.orm import Session
 
+from backend.app.config import settings
 from backend.app.idempotency import RequestKey, idempotent
 from backend.app.schemas import AiSummaryResponse, DatabaseId, NewsCreate, NewsFeedQuery, NewsFeedResponse, NewsOut, ShareInfo
-from backend.app.security import get_current_user, get_current_user_optional, premium_access, require_admin
+from backend.app.security import (
+    get_current_user,
+    get_current_user_optional,
+    premium_access,
+    require_admin,
+)
 from backend.db.database import get_db
 from backend.db.models import Bookmark, Category, News, Region, Source, Tag, User, ViewHistory
 from backend.ml_models import dedup
@@ -18,6 +26,39 @@ from backend.ml_models.service import generate_summary
 router = APIRouter(prefix="/news", tags=["Новости и лента"])
 
 FRONTEND_URL = "http://localhost:5173"
+DEFAULT_FEED = NewsFeedQuery()
+
+
+def _read_default_feed(request: Request, ttl: int) -> bytes | None:
+    cached = getattr(request.app.state, "default_feed", None)
+    if cached and monotonic() - cached[0] < ttl:
+        return cached[1]
+    return None
+
+
+def _cache_hit(body: bytes) -> Response:
+    return Response(body, media_type="application/json", headers={"X-Feed-Cache": "HIT"})
+
+
+class DefaultFeedCacheRoute(APIRoute):
+    def get_route_handler(self):
+        handle = super().get_route_handler()
+
+        async def cached_feed(request: Request) -> Response:
+            ttl = settings.FEED_CACHE_TTL_SECONDS
+            # Only this public, parameter-free request can skip the sync dependencies.
+            if (ttl > 0 and not request.scope["query_string"] and "Authorization" not in request.headers
+                    and not getattr(request.app.state, "initializing", False)):
+                if (body := _read_default_feed(request, ttl)) is not None:
+                    return _cache_hit(body)
+
+            response = await handle(request)
+            # Save the actual serialized response after validation, not a mutable model.
+            if response.status_code == 200 and response.headers.get("X-Feed-Cache") == "MISS":
+                request.app.state.default_feed = (monotonic(), response.body)
+            return response
+
+        return cached_feed
 
 
 def _serialize(item: News, bookmarked_ids: set[int] | None = None) -> NewsOut:
@@ -74,12 +115,18 @@ def create_news(payload: NewsCreate, request_key: RequestKey, db: Session = Depe
     return news
 
 
-@router.get("", response_model=NewsFeedResponse)
 def get_news_feed(
     filters: Annotated[NewsFeedQuery, Query()],
+    request: Request,
+    response: Response,
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
+    ttl = settings.FEED_CACHE_TTL_SECONDS
+    cacheable = ttl > 0 and current_user is None and "Authorization" not in request.headers and filters == DEFAULT_FEED
+    if cacheable and (body := _read_default_feed(request, ttl)) is not None:
+        return _cache_hit(body)
+
     page = filters.cursor or filters.page
     limit = filters.limit
     q = db.query(News).filter(
@@ -133,7 +180,7 @@ def get_news_feed(
     bookmarked = _bookmarked_ids(db, current_user)
     total_pages = (total + limit - 1) // limit if total else 1
 
-    return NewsFeedResponse(
+    feed = NewsFeedResponse(
         items=[_serialize(item, bookmarked) for item in items],
         total=total,
         page=page,
@@ -141,6 +188,13 @@ def get_news_feed(
         total_pages=total_pages,
         next_cursor=page + 1 if page < total_pages else None,
     )
+    if cacheable:
+        response.headers["X-Feed-Cache"] = "MISS"
+    return feed
+
+
+router.add_api_route("", get_news_feed, methods=["GET"], response_model=NewsFeedResponse,
+                     route_class_override=DefaultFeedCacheRoute)
 
 
 @router.get("/{news_id}", response_model=NewsOut)
