@@ -1,4 +1,5 @@
 const API_BASE = import.meta.env.VITE_API_URL || '/api'
+const AUTH_HEADER = import.meta.env.VITE_AUTH_HEADER || 'Authorization'
 const ACCESS_KEY = 'pn_access'
 const REFRESH_KEY = 'pn_refresh'
 const USER_KEY = 'pn_user'
@@ -47,7 +48,7 @@ async function refreshAccessToken() {
       .then(async (res) => {
         if (!res.ok) return null
         const data = await res.json()
-        if (data.access_token) localStorage.setItem(ACCESS_KEY, data.access_token)
+        if (data.access_token) setSession(data)
         return data.access_token
       })
       .catch(() => null)
@@ -61,7 +62,7 @@ async function refreshAccessToken() {
 function buildHeaders(extra = {}) {
   const headers = { ...extra }
   const token = getAccessToken()
-  if (token) headers.Authorization = `Bearer ${token}`
+  if (token) headers[AUTH_HEADER] = `Bearer ${token}`
   return headers
 }
 
@@ -105,7 +106,7 @@ export async function api(path, { method = 'GET', body, headers = {}, signal } =
   if (res.status === 401 && getRefreshToken() && !path.startsWith('/auth/login')) {
     const newToken = await refreshAccessToken()
     if (newToken) {
-      init.headers.Authorization = `Bearer ${newToken}`
+      init.headers[AUTH_HEADER] = `Bearer ${newToken}`
       res = await fetch(`${API_BASE}${path}`, init)
     } else {
       clearSession()

@@ -7,8 +7,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 
 import jwt
-from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import APIKeyHeader, OAuth2PasswordBearer
+from fastapi.security.utils import get_authorization_scheme_param
 from sqlalchemy import func, literal, or_, select, update
 from sqlalchemy.orm import Session
 
@@ -19,7 +20,30 @@ from backend.db.models import User, UserSession
 
 logger = logging.getLogger("pulsenews.auth")
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_PREFIX}/auth/login", auto_error=False)
+PULSE_AUTH_HEADER = "X-PulseNews-Authorization"
+
+
+class PulseNewsBearer(APIKeyHeader):
+    def __init__(self):
+        super().__init__(name=PULSE_AUTH_HEADER, scheme_name="PulseNewsBearer", auto_error=False,
+                         description=f"`Bearer <access_token>` из `POST {settings.API_PREFIX}/auth/login`.")
+
+    async def __call__(self, request: Request) -> str | None:
+        value = await super().__call__(request) or request.headers.get("Authorization")
+        scheme, token = get_authorization_scheme_param(value)
+        return token if scheme.lower() == "bearer" and token else None
+
+
+access_token_scheme = (
+    PulseNewsBearer() if settings.USE_PULSE_HEADER
+    else OAuth2PasswordBearer(tokenUrl=f"{settings.API_PREFIX}/auth/login", auto_error=False)
+)
+
+
+def has_auth_header(request: Request) -> bool:
+    return "Authorization" in request.headers or (
+        settings.USE_PULSE_HEADER and PULSE_AUTH_HEADER in request.headers
+    )
 
 PASSWORD_POLICY_MESSAGE = (
     "Пароль должен содержать не менее 8 символов и включать минимум 3 из 4 групп: "
@@ -241,7 +265,7 @@ def _resolve_user(token: Optional[str], db: Session) -> Optional[User]:
 
 
 def get_current_user_optional(
-    token: Optional[str] = Depends(oauth2_scheme),
+    token: Optional[str] = Depends(access_token_scheme),
     db: Session = Depends(get_db),
 ) -> Optional[User]:
     user = _resolve_user(token, db)
@@ -251,7 +275,7 @@ def get_current_user_optional(
 
 
 def get_current_user(
-    token: Optional[str] = Depends(oauth2_scheme),
+    token: Optional[str] = Depends(access_token_scheme),
     db: Session = Depends(get_db),
 ) -> User:
     if not token:

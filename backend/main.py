@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -13,6 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.api import admin, ads, auth, bookmarks, categories, health, languages, ml, news, parser, regions, sources, subscriptions, tags, users
 from backend.app.config import settings
+from backend.app.frontend import install_frontend
 from backend.db import database
 from backend.db.session import DatabaseUnavailable, is_unavailable
 
@@ -203,4 +205,8 @@ def root():
     return {"service": "PulseNews API", "docs": "/api/docs", "health": "/api/health"}
 
 
-app.get("/", include_in_schema=False)(root)
+frontend_dist = Path(__file__).resolve().parent.parent / "frontend-dist"
+if frontend_dist.is_dir():
+    install_frontend(app, frontend_dist, api_prefix=settings.API_PREFIX)
+else:
+    app.get("/", include_in_schema=False)(root)

@@ -1,0 +1,82 @@
+name: CD Yandex Cloud Staging
+
+on:
+  push:
+    branches:
+      - master
+      - staging
+      - feature/29-Setup-CD-in-Yandex.Cloud-and-create-staging-environment
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Deployment operation
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
+      revision:
+        description: Existing staging revision ID (required for rollback)
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pulsenews-yandex-staging
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: >-
+      vars.YC_STAGING_DEPLOY_ENABLED == 'true' && vars.YC_STAGING_BRANCH != '' &&
+      github.ref == format('refs/heads/{0}', vars.YC_STAGING_BRANCH) && inputs.action != 'rollback'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test backend and release script
+        run: |
+          python -m pip install -r qa/backend/requirements-qa.txt -r qa/backend/requirements-lint.txt
+          ruff check backend deploy/yandex-cloud qa/load
+          python -m pytest qa/backend/test_*.py
+          python -m unittest discover -s deploy/yandex-cloud
+
+  release:
+    needs: verify
+    if: >-
+      ${{ !cancelled() && vars.YC_STAGING_DEPLOY_ENABLED == 'true' && vars.YC_STAGING_BRANCH != '' &&
+      github.ref == format('refs/heads/{0}', vars.YC_STAGING_BRANCH) &&
+      (needs.verify.result == 'success' || inputs.action == 'rollback') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      YC_FOLDER_ID: ${{ vars.YC_FOLDER_ID }}
+      YC_REGISTRY_ID: ${{ vars.YC_REGISTRY_ID }}
+      YC_CONTAINER_ID: ${{ vars.YC_CONTAINER_ID }}
+      YC_DEPLOY_SA_ID: ${{ vars.YC_DEPLOY_SA_ID }}
+      YC_RUNTIME_SA_ID: ${{ vars.YC_RUNTIME_SA_ID }}
+      YC_NETWORK_ID: ${{ vars.YC_NETWORK_ID }}
+      YC_LOCKBOX_SECRET_ID: ${{ vars.YC_LOCKBOX_SECRET_ID }}
+      YC_LOCKBOX_VERSION_ID: ${{ vars.YC_LOCKBOX_VERSION_ID }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Publish and deploy by digest
+        if: inputs.action != 'rollback'
+        run: python deploy/yandex-cloud/release.py
+      - name: Reactivate the selected revision
+        if: github.event_name == 'workflow_dispatch' && inputs.action == 'rollback'
+        env:
+          ROLLBACK_REVISION: ${{ inputs.revision }}
+        run: python deploy/yandex-cloud/release.py --rollback "$ROLLBACK_REVISION"

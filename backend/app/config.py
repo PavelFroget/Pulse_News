@@ -35,6 +35,7 @@ class Settings(DatabaseSettings, DedupSettings):
     # --- JWT ---
     SECRET_KEY: str = Field(default="", repr=False)
     ALGORITHM: str = "HS256"
+    USE_PULSE_HEADER: bool = False  # Serverless ingress reserves Authorization for IAM.
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=15, gt=0, le=15)
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=30, gt=0, le=30)
 
