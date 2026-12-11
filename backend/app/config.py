@@ -4,6 +4,7 @@ from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
 from backend.config.database import DatabaseSettings
+from backend.config.dedup import DedupSettings
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -14,7 +15,7 @@ def _bool(value: str | None, default: bool = False) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
-class Settings(DatabaseSettings):
+class Settings(DatabaseSettings, DedupSettings):
     PROJECT_NAME: str = "PulseNews — агрегатор новостей"
     VERSION: str = "1.0.0"
     API_PREFIX: str = "/api"
