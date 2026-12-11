@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import NewsCard from '../components/NewsCard'
+import NewsSummary from '../components/NewsSummary'
 import ShareModal from '../components/ShareModal'
 import {
   ArrowLeft,
@@ -149,6 +150,8 @@ export default function NewsDetailPage() {
               Первоисточник <ExternalLink className="h-4 w-4" />
             </a>
           </div>
+
+          <NewsSummary key={`${news.id}:${user?.id ?? 'guest'}`} newsId={news.id} />
 
           {/* Large Article Image (ONLY rendered if image_url exists and loaded successfully) */}
           {news.image_url && !imgError && (

@@ -1,0 +1,48 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    cpus: 2
+    mem_limit: 1g
+    environment:
+      POSTGRES_USER: pulse
+      POSTGRES_DB: pulsenews
+      POSTGRES_PASSWORD: ${PULSE_LOAD_DB_PASSWORD:?Generate a disposable database password}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "pulse", "-d", "pulsenews"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+    volumes:
+      - evidence_db:/var/lib/postgresql/data
+
+  backend:
+    build:
+      context: ../..
+      dockerfile: backend/Dockerfile
+    cpus: 1
+    mem_limit: 1g
+    environment:
+      DATABASE_URL: postgresql+psycopg2://pulse:${PULSE_LOAD_DB_PASSWORD}@postgres:5432/pulsenews
+      SECRET_KEY: ${PULSE_LOAD_JWT_KEY:?Generate a disposable JWT secret}
+      PORT: "8080"
+      DEMO_MODE: "false"
+      REQUIRE_POSTGRES: "true"
+      SEED_ON_START: "true"
+      ENABLE_SCHEDULER: "false"
+      ENABLE_TELEGRAM_PARSING: "false"
+      CORS_ORIGINS: ""
+      POOL_SIZE: "8"
+      API_RATE_LIMIT_ENABLED: "true"
+      FEED_CACHE_TTL_SECONDS: "10"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1::8080"
+    healthcheck:
+      interval: 2s
+      timeout: 4s
+      retries: 20
+
+volumes:
+  evidence_db:

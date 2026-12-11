@@ -55,12 +55,14 @@ Vite проксирует `/api` на `127.0.0.1:8000`. Для проверки 
 
 | Настройка | Что делает |
 | --- | --- |
-| `DEMO_MODE`, `SEED_ON_START` | Локально включены: учебные данные и публичные [демо-аккаунты](backend/db/seed.py). Вне локального демо задайте `DEMO_MODE=false`. |
+| `DEMO_MODE`, `SEED_ON_START` | Локально включены: учебные данные и публичные [демо-аккаунты](backend/db/seed.py). На стенде `DEMO_MODE=false`: демо-учётки не создаются. |
 | `SECRET_KEY` | С пустым значением демопроцесс генерирует временный ключ, поэтому перезапуск сбрасывает сессии. Вне деморежима нужен отдельный случайный ключ от 32 байт. |
-| `DATABASE_URL`, `DB_PATH`, `REQUIRE_POSTGRES` | DSN, путь локальной SQLite и проверка, что задан PostgreSQL DSN, если он обязателен. |
-| `ENABLE_SCHEDULER`, `ENABLE_TELEGRAM_PARSING` | Фоновые задачи и парсинг Telegram выключены по умолчанию. Настройка источников и опционального доступа через API описана в [инструкции по Telegram](backend/docs/telegram/README.md). |
+| `DATABASE_URL`, `DB_PATH`, `REQUIRE_POSTGRES` | DSN, путь локальной SQLite и запрет на подмену PostgreSQL локальным файлом. На стенде DSN и JWT-ключ поступают из Lockbox. |
+| `ENABLE_SCHEDULER`, `ENABLE_TELEGRAM_PARSING` | По умолчанию выключены; стенд работает с подготовленными данными, без фонового парсинга. Настройка источников и опционального доступа через API описана в [инструкции по Telegram](backend/docs/telegram/README.md). |
 | `CORS_ORIGINS` | Origin через запятую; пусто — без межсайтового доступа. `*` предназначен для локального запуска. |
+| `API_RATE_LIMIT_ENABLED`, `FEED_CACHE_TTL_SECONDS` | Лимит запросов с авторизацией: 60 в скользящую минуту на аккаунт, общий для всех сессий (429 и `Retry-After` при превышении); TTL кэша стандартной анонимной ленты. |
 | `PAYMENT_MODE`, `PAYMENT_WEBHOOK_SECRET` | `test` включает локальную имитацию платежей без списаний, `disabled` отключает её. Секрет задайте только для проверки подписанных тестовых уведомлений. |
+| `USE_PULSE_HEADER` | Включён в образе стенда: клиент передаёт токен в `X-PulseNews-Authorization`, поскольку `Authorization` зарезервирован Yandex Cloud. Локально используется `Authorization`. |
 | `AD_REDIRECT_TARGETS`, `DEDUP_*` | Настройки [перехода по рекламным заглушкам](backend/docs/ads/README.md) и [дедупликации](backend/docs/dedup/README.md). |
 
 Реальные ключи, файлы `.env`, сессии Telegram и облачные ключи не коммитьте. Интерфейс по умолчанию обращается к `/api` на своём origin; для локального Vite можно переопределить адрес через `VITE_API_URL` в `frontend/.env.local`. Переменные `VITE_*` попадают в публичную сборку и не подходят для секретов. См. [отчёт по аудиту секретов](info/audit-secrets.md).
@@ -81,8 +83,9 @@ Vite проксирует `/api` на `127.0.0.1:8000`. Для проверки 
 
 ```sh
 python -m pip install -r qa/backend/requirements-qa.txt -r qa/backend/requirements-lint.txt
-python -m ruff check backend
+python -m ruff check backend deploy/yandex-cloud qa/load
 python -m pytest -c qa/backend/pytest.ini qa/backend/test_*.py
+python -m unittest discover -s deploy/yandex-cloud
 ```
 
 В PowerShell вместо команды pytest с шаблоном передайте список файлов:

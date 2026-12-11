@@ -35,6 +35,7 @@ class Settings(DatabaseSettings, DedupSettings):
     # --- JWT ---
     SECRET_KEY: str = Field(default="", repr=False)
     ALGORITHM: str = "HS256"
+    USE_PULSE_HEADER: bool = False  # Serverless ingress reserves Authorization for IAM.
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=15, gt=0, le=15)
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=30, gt=0, le=30)
 
@@ -57,6 +58,8 @@ class Settings(DatabaseSettings, DedupSettings):
     AUTH_MAX_FAILED_ATTEMPTS: int = 5
     AUTH_LOCKOUT_SECONDS: int = 300
     AUTH_ATTEMPT_WINDOW_SECONDS: int = 300
+    API_RATE_LIMIT_ENABLED: bool = True
+    FEED_CACHE_TTL_SECONDS: int = Field(default=0, ge=0, le=60)
 
     # --- Crawler ---
     DEFAULT_PARSE_TIMEOUT: int = 10

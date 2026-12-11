@@ -19,7 +19,7 @@ jobs:
           cache: pip
           cache-dependency-path: qa/backend/requirements-lint.txt
       - run: python -m pip install -r qa/backend/requirements-lint.txt
-      - run: ruff check backend
+      - run: ruff check backend deploy/yandex-cloud qa/load
 
   backend-build:
     runs-on: ubuntu-latest
@@ -43,6 +43,7 @@ jobs:
             qa/backend/requirements-qa.txt
       - run: python -m pip install -r qa/backend/requirements-qa.txt
       - run: python -m pytest qa/backend/test_*.py
+      - run: python -m unittest discover -s deploy/yandex-cloud
 
   frontend-build:
     runs-on: ubuntu-latest

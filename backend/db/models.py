@@ -121,6 +121,14 @@ class User(Base):
     sessions = relationship("UserSession", back_populates="user", cascade="all, delete-orphan")
     consents = relationship("UserConsent", back_populates="user", cascade="all, delete-orphan")
     reset_tokens = relationship("PasswordResetToken", back_populates="user", cascade="all, delete-orphan")
+    request_window = relationship("UserRequestWindow", uselist=False, cascade="all, delete-orphan")
+
+
+class UserRequestWindow(Base):
+    __tablename__ = "user_request_windows"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    accepted = Column(JSON, nullable=False)
 
 
 class UserSession(Base):

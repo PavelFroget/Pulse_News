@@ -23,13 +23,13 @@ from backend.app.schemas import (
     UserRegister,
 )
 from backend.app.security import (
+    access_token_scheme,
     create_user_session,
     decode_token,
     get_self_user,
     ensure_owner,
     hash_password,
     hash_token,
-    oauth2_scheme,
     revoke_user_sessions,
     rotate_refresh_token,
     validate_password_strength,
@@ -130,7 +130,7 @@ def refresh_token(payload: RefreshRequest, db: Session = Depends(get_db)):
 @router.post("/logout")
 def logout(
     all_devices: bool = False,
-    token: str = Depends(oauth2_scheme),
+    token: str = Depends(access_token_scheme),
     current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):

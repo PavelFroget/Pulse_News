@@ -12,6 +12,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{Path(TMP_DIR, 'test.db').as_posix()}"
 os.environ["SEED_ON_START"] = "false"
 os.environ["ENABLE_SCHEDULER"] = "false"
 os.environ["DEMO_MODE"] = "true"
+os.environ["API_RATE_LIMIT_ENABLED"] = "false"  # Most tests share the same three demo accounts.
 os.environ["SECRET_KEY"] = "test-secret-key-pulsenews-2026-at-least-32-bytes"
 
 import pytest  # noqa: E402
