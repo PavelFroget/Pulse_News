@@ -1,6 +1,6 @@
 import re
 from datetime import datetime
-from typing import Any, List, Literal, Optional
+from typing import Annotated, Any, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -35,13 +35,34 @@ class SubscriptionCheckoutResponse(SubscriptionResponse):
     payment_id: str
 
 
+DatabaseId = Annotated[int, Field(gt=0, le=2**63 - 1)]
+PageNumber = Annotated[int, Field(gt=0, le=(2**63 - 1) // 50)]
+
+
+class NewsFeedQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    page: PageNumber = 1
+    cursor: Optional[PageNumber] = None
+    limit: int = Field(12, ge=1, le=50)
+    query: Optional[str] = Field(None, max_length=500)
+    category_id: Optional[DatabaseId] = None
+    tag_id: Optional[DatabaseId] = None
+    region_id: Optional[DatabaseId] = None
+    language_code: Optional[str] = Field(None, max_length=10)
+    source_id: Optional[DatabaseId] = None
+    date_from: Optional[datetime] = None
+    date_to: Optional[datetime] = None
+    sort_by: str = Field("recent", pattern="^(recent|popular|recommendations)$")
+
+
 class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
 # ---------------- Auth & users ----------------
 class EmailPayload(BaseModel):
-    email: str
+    email: str = Field(max_length=255)
 
     @field_validator("email")
     @classmethod
@@ -66,7 +87,7 @@ class RefreshRequest(BaseModel):
 
 
 class PersonalResourceRequest(BaseModel):
-    user_id: Optional[int] = None
+    user_id: Optional[DatabaseId] = None
 
 
 class PasswordChangeRequest(PersonalResourceRequest):
@@ -130,6 +151,12 @@ class SessionOut(ORMModel):
 
 
 # ---------------- Catalog ----------------
+def reject_null(value):
+    if value is None:
+        raise ValueError("Expected a non-null value")
+    return value
+
+
 class RegionBase(BaseModel):
     name: str
     code: str
@@ -137,13 +164,16 @@ class RegionBase(BaseModel):
 
 
 class RegionCreate(RegionBase):
-    pass
+    name: str = Field(min_length=1, max_length=100)
+    code: str = Field(min_length=1, max_length=20)
 
 
 class RegionUpdate(BaseModel):
-    name: Optional[str] = None
-    code: Optional[str] = None
+    name: Optional[str] = Field(None, min_length=1, max_length=100)
+    code: Optional[str] = Field(None, min_length=1, max_length=20)
     description: Optional[str] = None
+
+    _reject_null = field_validator('name', 'code')(reject_null)
 
 
 class RegionOut(ORMModel, RegionBase):
@@ -156,12 +186,15 @@ class LanguageBase(BaseModel):
 
 
 class LanguageCreate(LanguageBase):
-    pass
+    name: str = Field(min_length=1, max_length=100)
+    code: str = Field(min_length=1, max_length=10)
 
 
 class LanguageUpdate(BaseModel):
-    name: Optional[str] = None
-    code: Optional[str] = None
+    name: Optional[str] = Field(None, min_length=1, max_length=100)
+    code: Optional[str] = Field(None, min_length=1, max_length=10)
+
+    _reject_null = field_validator('name', 'code')(reject_null)
 
 
 class LanguageOut(ORMModel, LanguageBase):
@@ -174,12 +207,15 @@ class CategoryBase(BaseModel):
 
 
 class CategoryCreate(CategoryBase):
-    pass
+    name: str = Field(min_length=1, max_length=100)
+    slug: str = Field(min_length=1, max_length=100)
 
 
 class CategoryUpdate(BaseModel):
-    name: Optional[str] = None
-    slug: Optional[str] = None
+    name: Optional[str] = Field(None, min_length=1, max_length=100)
+    slug: Optional[str] = Field(None, min_length=1, max_length=100)
+
+    _reject_null = field_validator('name', 'slug')(reject_null)
 
 
 class CategoryOut(ORMModel, CategoryBase):
@@ -193,13 +229,16 @@ class TagBase(BaseModel):
 
 
 class TagCreate(TagBase):
-    pass
+    name: str = Field(min_length=1, max_length=100)
+    slug: str = Field(min_length=1, max_length=100)
 
 
 class TagUpdate(BaseModel):
-    name: Optional[str] = None
-    slug: Optional[str] = None
+    name: Optional[str] = Field(None, min_length=1, max_length=100)
+    slug: Optional[str] = Field(None, min_length=1, max_length=100)
     is_system: Optional[bool] = None
+
+    _reject_null = field_validator('name', 'slug', 'is_system')(reject_null)
 
 
 class TagOut(ORMModel, TagBase):
@@ -236,6 +275,10 @@ class SourceUpdate(BaseModel):
     source_quality_score: Optional[float] = None
     telegram_channel_id: Optional[str] = None
     access_method: Optional[str] = None
+
+    _reject_null = field_validator(
+        "type", "url", "name", "parse_frequency", "status", "legal_consent_flag", "source_quality_score"
+    )(reject_null)
 
 
 class SourceOut(ORMModel, SourceBase):
@@ -316,7 +359,7 @@ class AiSummaryResponse(BaseModel):
 
 # ---------------- Bookmarks ----------------
 class BookmarkCreate(PersonalResourceRequest):
-    news_id: int
+    news_id: DatabaseId
 
 
 class BookmarkOut(ORMModel):
@@ -346,9 +389,9 @@ class MLAnalyzeResponse(BaseModel):
 
 # ---------------- Preferences ----------------
 class UserPreferencesUpdate(PersonalResourceRequest):
-    muted_sources: Optional[List[int]] = None
-    favorite_tags: Optional[List[int]] = None
-    favorite_categories: Optional[List[int]] = None
+    muted_sources: Optional[List[DatabaseId]] = None
+    favorite_tags: Optional[List[DatabaseId]] = None
+    favorite_categories: Optional[List[DatabaseId]] = None
     sensitive_categories_opt_in: Optional[bool] = None
 
 
@@ -361,7 +404,7 @@ class UserPreferencesOut(BaseModel):
 
 
 class SavedFilterCreate(PersonalResourceRequest):
-    name: str
+    name: str = Field(min_length=1, max_length=100)
     filter_payload: dict[str, Any]
     notifications_enabled: bool = False
 
