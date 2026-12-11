@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import SQLAlchemyError
 
-from backend.api import admin, auth, bookmarks, categories, health, languages, ml, news, parser, regions, sources, tags, users
+from backend.api import admin, auth, bookmarks, categories, health, languages, ml, news, parser, regions, sources, subscriptions, tags, users
 from backend.app.config import settings
 from backend.db.database import SessionLocal, init_db
 from backend.db.session import DatabaseUnavailable, is_unavailable
@@ -21,6 +21,10 @@ logger = logging.getLogger("pulsenews.db")
 
 def initialize():
     init_db()
+    from backend.db.seed import seed_plans
+
+    with SessionLocal.begin() as db:
+        seed_plans(db)
     if not settings.DEMO_MODE:
         from backend.db.seed import disable_default_demo_accounts
 
@@ -62,9 +66,23 @@ async def reconnect(app):
 async def lifespan(app: FastAPI):
     app.state.initializing = True
     retry = None if await try_initialize(app) else asyncio.create_task(reconnect(app))
+    from backend.services.subscription import renew_due
+
+    async def billing_loop():
+        while True:
+            await asyncio.sleep(60)
+            try:
+                await asyncio.to_thread(renew_due)
+            except (SQLAlchemyError, DatabaseUnavailable):
+                logger.warning("Subscription renewal database unavailable")
+
+    billing = asyncio.create_task(billing_loop())
     try:
         yield
     finally:
+        billing.cancel()
+        with suppress(asyncio.CancelledError):
+            await billing
         if retry:
             retry.cancel()
             with suppress(asyncio.CancelledError):
@@ -97,6 +115,7 @@ app.add_middleware(
 )
 
 for router in (
+    subscriptions.router,
     health.router,
     auth.router,
     news.router,
@@ -116,7 +135,7 @@ for router in (
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, error: RequestValidationError):
-    if request.url.path.startswith(settings.API_PREFIX + "/auth/"):
+    if request.url.path.startswith((settings.API_PREFIX + "/auth/", settings.API_PREFIX + "/subscriptions")):
         # Validation inputs may contain credentials, including an entire login body.
         detail = [{"loc": e["loc"], "type": e["type"], "msg": "Некорректное значение"}
                   for e in error.errors()]

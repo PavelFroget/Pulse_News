@@ -291,4 +291,13 @@ def require_role(allowed_roles: Iterable[str]):
 
 
 require_admin = require_role(["admin"])
-require_premium = require_role(["premium", "admin"])
+def premium_access(db, user):
+    from backend.services.subscription import current, has_access
+
+    return user.role.name == "admin" or has_access(current(db, user.id))
+
+
+def require_premium(current_user: User = Depends(get_self_user), db: Session = Depends(get_db)):
+    if not premium_access(db, current_user):
+        raise HTTPException(403, "Требуется активная подписка Premium")
+    return current_user

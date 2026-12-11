@@ -15,6 +15,9 @@ def _bool(value: str | None, default: bool = False) -> bool:
 
 
 class Settings(DatabaseSettings):
+    PAYMENT_MODE: str = Field(default="test", pattern="^(test|disabled)$")
+    PAYMENT_WEBHOOK_SECRET: str = ""
+
     PROJECT_NAME: str = "PulseNews — агрегатор новостей"
     VERSION: str = "1.0.0"
     API_PREFIX: str = "/api"

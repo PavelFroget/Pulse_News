@@ -1,21 +1,5 @@
 import { api, ApiError, getAccessToken, getStoredUser } from '../lib/api'
 
-/**
- * API-клиент подписок.
- *
- * Бэкенд MVP пока не содержит платёжного модуля, поэтому клиент умеет
- * работать в двух режимах:
- *   1. если endpoint доступен — используется реальный ответ API;
- *   2. если endpoint отсутствует (404/405/501) —
- *      включается локальный demo-режим, чтобы страница оставалась
- *      работоспособной в учебном проекте.
- *
- * Сетевой сбой при оплате НЕ превращается в успешную демо-покупку.
- * Демо-подписка не меняет серверную роль и не списывает деньги.
- * Публичный контракт: fetchPlans / createSubscription / fetchMySubscription.
- */
-
-const checkoutKey = (user) => `pn_subscription_${user.id}`
 const PENDING_CHECKOUT_KEY = 'pn_premium_checkout'
 const REQUEST_TIMEOUT = 12_000
 
@@ -140,10 +124,6 @@ export function formatSubscriptionPrice(subscription) {
   return `${formatMoney(subscription.price)} ₽/${subscription.period === 'year' ? 'год' : 'мес'}`
 }
 
-function isEndpointMissing(error) {
-  return [404, 405, 501].includes(error?.status)
-}
-
 async function request(path, options = {}) {
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT)
@@ -159,238 +139,51 @@ async function request(path, options = {}) {
   }
 }
 
-function addPeriod(date, period) {
-  const next = new Date(date)
-  const day = next.getDate()
-  next.setDate(1)
-  if (period === BILLING_PERIODS.year) next.setFullYear(next.getFullYear() + 1)
-  else next.setMonth(next.getMonth() + 1)
-  // 31 января → последний день февраля, а не март.
-  const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()
-  next.setDate(Math.min(day, lastDay))
-  return next
-}
-
-function buildSubscription(user, plan) {
-  const period = getBillingPeriod(plan)
-  const startedAt = new Date()
+function normalizeSubscription(remote, user) {
   return {
-    id: `sub_${Date.now()}`,
-    user_id: user.id,
-    plan_id: plan.id,
-    plan_name: plan.name,
-    plan_code: plan.code,
-    status: 'active',
-    period,
-    price: plan.price[period],
-    currency: 'RUB',
-    started_at: startedAt.toISOString(),
-    expires_at: addPeriod(startedAt, period).toISOString(),
-    auto_renew: false,
-    features: plan.features,
-    source: 'local',
-    demo: true,
+    ...remote, user_id: user.id, source: 'api', plan_id: remote.plan.id,
+    plan_name: remote.plan.name, features: remote.plan.features,
+    price: remote.plan.price / 100, period: remote.plan.period,
   }
 }
 
-function withExpiration(subscription) {
-  if (subscription.status === 'active' && subscription.expires_at && Date.parse(subscription.expires_at) <= Date.now()) {
-    return { ...subscription, status: 'expired' }
-  }
-  return subscription
-}
-
-function readLocalSubscription(user) {
-  if (user?.id == null) return null
-  try {
-    const parsed = JSON.parse(localStorage.getItem(checkoutKey(user)) || 'null')
-    if (!['monthly', 'annual'].includes(parsed?.plan_id)) return null
-    if (parsed.user_id != null && String(parsed.user_id) !== String(user.id)) return null
-    if (!Number.isFinite(Date.parse(parsed.expires_at))) return null
-    return withExpiration({ ...parsed, user_id: user.id, source: 'local', demo: true })
-  } catch {
-    return null
-  }
-}
-
-function persistLocalSubscription(user, subscription) {
-  if (typeof window === 'undefined') return
-  try {
-    localStorage.setItem(checkoutKey(user), JSON.stringify(subscription))
-  } catch {
-    // localStorage may be unavailable (private mode) — страница продолжит работать
-  }
-}
-
-function rolePremiumSubscription(user) {
-  if (user?.role?.name !== 'premium') return null
-  // Роль даёт Premium-доступ, но не сообщает тариф, дату или факт оплаты.
-  return {
-    id: `role_${user.id}`,
-    user_id: user.id,
-    plan_id: null,
-    plan_name: 'Premium',
-    status: 'active',
-    period: null,
-    price: null,
-    started_at: null,
-    expires_at: null,
-    auto_renew: false,
-    features: PREMIUM_FEATURES,
-    source: 'role',
-    demo: true,
-  }
-}
-
-function normalizeRemoteSubscription(remote, user, quotedPlan) {
-  if (!remote || typeof remote !== 'object' || !['active', 'expired', 'cancelled', 'pending', 'inactive'].includes(remote.status)) {
-    throw new ApiError('Сервис вернул некорректный статус подписки. Повторите загрузку.', 502)
-  }
-  if (remote.user_id != null && String(remote.user_id) !== String(user.id)) {
-    throw new ApiError('Подписка не соответствует текущему аккаунту. Повторите загрузку.', 502)
-  }
-  const plan = quotedPlan || getPlan(remote.plan_id || remote.planId)
-  const period = remote.period === 'year' || remote.period === 'month' ? remote.period : getBillingPeriod(plan)
-  return withExpiration({
-    ...remote,
-    user_id: user.id,
-    plan_id: remote.plan_id || remote.planId || plan.id,
-    plan_name: remote.plan_name || remote.planName || plan.name,
-    period,
-    price: remote.price ?? remote.amount ?? plan.price[period],
-    started_at: remote.started_at || null,
-    expires_at: remote.expires_at || null,
-    auto_renew: remote.auto_renew === true,
-    features: Array.isArray(remote.features) ? remote.features : plan.features,
-    source: 'api',
-  })
-}
-
-/**
- * Список тарифов. Если API недоступен, возвращает локальный каталог.
- */
 export async function fetchPlans() {
-  try {
-    const response = await request('/subscriptions/plans')
-    const list = Array.isArray(response) ? response : response?.plans
-    const findRemote = (planId) => Array.isArray(list) && list.find((item) =>
-      item && [item.id, item.code, item.plan_id].some((value) => String(value).toLowerCase() === planId),
-    )
-    if (findRemote('monthly') && findRemote('annual')) {
-      // Оставляем локальную структуру (она гарантирует единый UI),
-      // но подхватываем серверные цены, если они пришли.
-      return LOCAL_PLANS.map((plan) => {
-        const remote = findRemote(plan.id)
-        if (plan.id === 'free') return plan
-        const remoteMonth = remote.price?.month ?? remote.price_month ?? remote.priceMonthly
-        const remoteYear = remote.price?.year ?? remote.price_year ?? remote.priceYear
-        // Это эквиваленты, а не разные суммы к списанию за один тариф.
-        const month = plan.id === 'annual'
-          ? Number(remoteYear ?? (Number(remoteMonth ?? plan.price.month) * 12)) / 12
-          : Number(remoteMonth ?? (Number(remoteYear ?? plan.price.year) / 12))
-        const year = month * 12
-        if (!Number.isFinite(month) || month <= 0) {
-          throw new ApiError('Сервис вернул некорректные цены тарифов.', 502)
-        }
-        return {
-          ...plan,
-          name: remote.name || plan.name,
-          price: {
-            month,
-            year,
-          },
-        }
-      })
+  const catalog = await request('/subscriptions/plans')
+  return LOCAL_PLANS.map((plan) => {
+    if (plan.id === 'free') return plan
+    const item = catalog.find((row) => row.id === plan.id)
+    if (!item || item.currency !== 'RUB' || item.price <= 0 || item.period !== plan.billing_period) {
+      throw new ApiError('Не удалось загрузить цену тарифа.', 502)
     }
-    throw new ApiError('Сервис вернул неполный каталог тарифов.', 502)
-  } catch (error) {
-    if (!isEndpointMissing(error)) {
-      // Страница видна даже офлайн, но оформление с неподтверждённой ценой блокируется.
-      return LOCAL_PLANS.map((plan) => ({
-        ...plan,
-        catalog_error: 'Не удалось загрузить актуальные тарифы. Показаны демо-цены; оформление временно недоступно.',
-      }))
-    }
-  }
-  return LOCAL_PLANS
-}
-
-/**
- * Оформление подписки. В demo-режиме сохраняет подписку в localStorage.
- */
-export async function createSubscription({ planId, period, plan: quotedPlan } = {}) {
-  const user = getStoredUser()
-  if (user?.id == null || !getAccessToken()) {
-    throw new ApiError('Чтобы оформить подписку, войдите в аккаунт.', 401)
-  }
-
-  const knownPlan = LOCAL_PLANS.find((item) => item.id === planId)
-  if (!knownPlan || knownPlan.id === 'free') {
-    throw new ApiError('Выберите месячный или годовой тариф.', 400)
-  }
-  const plan = quotedPlan?.id === planId ? quotedPlan : knownPlan
-  const billingPeriod = getBillingPeriod(plan)
-  if (period && period !== billingPeriod) throw new ApiError('Период оплаты не соответствует тарифу.', 400)
-  if (readLocalSubscription(user)?.status === 'active' || user.role?.name === 'premium') {
-    throw new ApiError('Подписка уже активна. Повторная покупка не нужна.', 409)
-  }
-
-  try {
-    const response = await request('/subscriptions', {
-      method: 'POST',
-      body: {
-        plan_id: plan.id,
-        period: billingPeriod,
-        payment_method: 'demo_card',
-      },
-    })
-    const remote = response && 'subscription' in response ? response.subscription : response
-    const subscription = normalizeRemoteSubscription(remote, user, plan)
-    if (subscription.status !== 'active') {
-      throw new ApiError('Оплата пока не подтверждена. Проверьте текущий статус подписки.', 409)
-    }
-    return subscription
-  } catch (error) {
-    if (!isEndpointMissing(error)) throw error
-  }
-
-  // Demo-режим: небольшая задержка, чтобы состояния loading были заметны.
-  await new Promise((resolve) => {
-    window.setTimeout(resolve, 700)
+    const amount = item.price / 100
+    const month = item.period === 'year' ? amount / 12 : amount
+    return { ...plan, name: item.name, features: item.features, price: { month, year: month * 12 } }
   })
-  if (String(getStoredUser()?.id) !== String(user.id) || !getAccessToken()) {
-    throw new ApiError('Сессия изменилась. Войдите в аккаунт и повторите оформление.', 401)
-  }
-  if (readLocalSubscription(user)?.status === 'active') {
-    throw new ApiError('Подписка уже активна. Повторная покупка не нужна.', 409)
-  }
-  const subscription = buildSubscription(user, plan)
-  persistLocalSubscription(user, subscription)
-  return subscription
 }
 
-/**
- * Текущая подписка пользователя. Для demo-аккаунта premium возвращает
- * активный план, даже если платёжного API в бэкенде ещё нет.
- */
+export async function createSubscription({ planId, paymentMethodToken, idempotencyKey }) {
+  const user = getStoredUser()
+  if (!user || !getAccessToken()) throw new ApiError('Требуется вход в аккаунт.', 401)
+  const response = await request('/subscriptions', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
+    body: { plan_id: planId, payment_method_token: paymentMethodToken },
+  })
+  return normalizeSubscription(response, user)
+}
+
 export async function fetchMySubscription(user = getStoredUser()) {
-  if (user?.id == null || !getAccessToken()) return null
-
-  const local = readLocalSubscription(user)
-
+  if (!user || !getAccessToken()) return null
   try {
-    const response = await request('/subscriptions/me')
-    const payload = response && 'subscription' in response ? response.subscription : response
-    if (payload == null) return rolePremiumSubscription(user)
-    return normalizeRemoteSubscription(payload, user)
+    return normalizeSubscription(await request('/subscriptions/me'), user)
   } catch (error) {
-    if (!isEndpointMissing(error)) throw error
+    if (error.status === 404) return null
+    throw error
   }
+}
 
-  if (local?.status === 'active') return local
-  const roleSubscription = rolePremiumSubscription(user)
-  if (roleSubscription) return roleSubscription
-  return local
+export async function cancelSubscription() {
+  return normalizeSubscription(await request('/subscriptions/me', { method: 'DELETE' }), getStoredUser())
 }
 
 export function rememberCheckout({ planId, period }) {

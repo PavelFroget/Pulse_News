@@ -1,8 +1,38 @@
 import re
 from datetime import datetime
-from typing import Any, List, Optional
+from typing import Any, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class SubscriptionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    plan_id: str = Field(min_length=1, max_length=32)
+    payment_method_token: Literal["pm_demo", "pm_declined", "pm_pending"] = Field(repr=False)
+
+
+class PlanResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    name: str
+    price: int = Field(gt=0)
+    currency: str
+    period: str
+    features: list[str]
+
+
+class SubscriptionResponse(BaseModel):
+    subscription_id: str
+    plan: PlanResponse
+    status: str
+    started_at: Optional[datetime]
+    expires_at: Optional[datetime]
+    auto_renew: bool
+
+
+
+class SubscriptionCheckoutResponse(SubscriptionResponse):
+    payment_id: str
 
 
 class ORMModel(BaseModel):

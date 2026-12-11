@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from backend.main import app
 from backend.db.database import Base, SessionLocal, engine
 from backend.db.seed import seed_database
-from backend.db.models import User, Role, News
+from backend.db.models import User, Role, News, Payment, Subscription
 
 
 @pytest.fixture(scope="session")
@@ -41,11 +41,18 @@ def account_factory(client):
         with SessionLocal() as db:
             db.get(User, uid).role_id = db.query(Role).filter_by(name=role).one().id
             db.commit()
-        return {'id': uid, 'headers': {'Authorization': f"Bearer {data['access_token']}"}}
+        headers = {'Authorization': f"Bearer {data['access_token']}"}
+        if role == "premium":
+            purchase = client.post("/api/subscriptions", headers={**headers, "Idempotency-Key": uuid4().hex},
+                                   json={"plan_id": "monthly", "payment_method_token": "pm_demo"})
+            assert purchase.status_code == 201
+        return {'id': uid, 'headers': headers}
 
     yield create
     with SessionLocal() as db:
         for uid in ids:
+            db.query(Payment).filter_by(user_id=uid).delete()
+            db.query(Subscription).filter_by(user_id=uid).delete()
             db.delete(db.get(User, uid))
         db.commit()
 

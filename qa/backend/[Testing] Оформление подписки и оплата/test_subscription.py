@@ -76,10 +76,10 @@ def test_summary_daily_reset(client, account_factory, news_id, mock_summary, rol
         assert pref.ai_usage_count == 1
 
 
-def test_admin_role_change_controls_existing_session(client, account_factory):
+def test_role_change_alone_does_not_create_subscription(client, account_factory):
     admin, account = account_factory('admin'), account_factory()
     path = f"/api/admin/users/{account['id']}"
-    for role, status in [('premium', 200), ('user', 403), ('premium', 200)]:
+    for role, status in [('premium', 403), ('user', 403), ('admin', 200)]:
         changed = client.put(path, headers=admin['headers'], json={'role': role})
         assert changed.status_code == 200
         assert client.get('/api/auth/me', headers=account['headers']).json()['role']['name'] == role

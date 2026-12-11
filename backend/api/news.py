@@ -8,7 +8,7 @@ from sqlalchemy import desc, or_
 from sqlalchemy.orm import Session
 
 from backend.app.schemas import AiSummaryResponse, NewsFeedResponse, NewsOut, ShareInfo
-from backend.app.security import get_current_user, get_current_user_optional
+from backend.app.security import get_current_user, get_current_user_optional, premium_access
 from backend.db.database import get_db
 from backend.db.models import Bookmark, News, Tag, User, ViewHistory
 from backend.ml_models.service import generate_summary
@@ -200,8 +200,7 @@ def get_ai_summary(
     if not news:
         raise HTTPException(status_code=404, detail="Новость не найдена")
 
-    role = current_user.role.name if current_user.role else "user"
-    daily_limit = 50 if role in {"premium", "admin"} else 5
+    daily_limit = 50 if premium_access(db, current_user) else 5
 
     pref = current_user.preferences
     if not pref:

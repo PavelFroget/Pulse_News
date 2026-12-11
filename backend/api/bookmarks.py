@@ -8,7 +8,7 @@ from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from backend.app.schemas import BookmarkCreate, BookmarkOut, NewsOut
-from backend.app.security import ensure_owner, get_self_user
+from backend.app.security import ensure_owner, get_self_user, require_premium
 from backend.db.database import get_db
 from backend.db.models import Bookmark, News, User
 
@@ -83,13 +83,9 @@ def remove_bookmark(
 @router.get("/export")
 def export_bookmarks(
     format: str = "json",
-    current_user: User = Depends(get_self_user),
+    current_user: User = Depends(require_premium),
     db: Session = Depends(get_db),
 ):
-    role = current_user.role.name if current_user.role else "user"
-    if role not in {"premium", "admin"}:
-        raise HTTPException(status_code=403, detail="Экспорт доступен на тарифах Premium и Admin")
-
     rows = (
         db.query(Bookmark)
         .filter(Bookmark.user_id == current_user.id)

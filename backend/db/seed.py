@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 from backend.app.config import settings
 from backend.app.security import hash_password, revoke_user_sessions, verify_password
 from backend.db.models import (
+    Plan,
+    Subscription,
     Bookmark,
     Category,
     Language,
@@ -490,10 +492,32 @@ def _seed_news(db: Session, refs: dict) -> None:
     db.flush()
 
 
+def seed_plans(db: Session):
+    from sqlalchemy.exc import IntegrityError
+
+    for code, name, price, period in (("monthly", "Monthly", 25000, "month"),
+                                      ("annual", "Annual", 240000, "year")):
+        if not db.get(Plan, code):
+            try:
+                with db.begin_nested():
+                    db.add(Plan(id=code, name=name, price=price, currency="RUB", period=period,
+                                features=["Экспорт закладок", "50 ИИ-саммари в день"]))
+            except IntegrityError:
+                if not db.get(Plan, code):
+                    raise
+
+
 def seed_database(db: Session) -> dict:
+    seed_plans(db)
     refs = _seed_catalog(db)
     if settings.DEMO_MODE:
         _seed_users(db, refs)
+        premium = db.query(User).filter_by(email="premium@pulsenews.local").one()
+        if not db.query(Subscription).filter_by(user_id=premium.id).first():
+            now = datetime.utcnow()
+            db.add(Subscription(id="demo-premium", user_id=premium.id, owner_slot=premium.id,
+                                plan_id="monthly", started_at=now, expires_at=now + timedelta(days=30),
+                                auto_renew=False))
     _seed_news(db, refs)
     db.commit()
     return {

@@ -2,6 +2,8 @@ from datetime import datetime
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
+    JSON,
     Column,
     DateTime,
     Float,
@@ -15,6 +17,63 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 
 from backend.db.database import Base
+
+
+class Plan(Base):
+    __tablename__ = "plans"
+    __table_args__ = (CheckConstraint("price > 0"), CheckConstraint("period IN ('month', 'year')"))
+
+    id = Column(String(32), primary_key=True)
+    name = Column(String(80), nullable=False)
+    price = Column(Integer, nullable=False)  # minor currency units
+    currency = Column(String(3), nullable=False)
+    period = Column(String(8), nullable=False)
+    features = Column(JSON, nullable=False)
+
+
+class Subscription(Base):
+    __tablename__ = "subscriptions"
+
+    id = Column(String(36), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    # Only the current checkout/contract reserves the owner's slot.
+    owner_slot = Column(Integer, unique=True)
+    plan_id = Column(String(32), ForeignKey("plans.id"), nullable=False)
+    plan = relationship("Plan")
+    started_at = Column(DateTime)
+    expires_at = Column(DateTime)
+    auto_renew = Column(Boolean, nullable=False, default=True)
+    payment_method_token = Column(String(128))
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class Payment(Base):
+    __tablename__ = "payments"
+    __table_args__ = (
+        UniqueConstraint("user_id", "request_key"),
+        CheckConstraint("amount > 0"),
+        CheckConstraint("period IN ('month', 'year')"),
+    )
+
+    id = Column(String(36), primary_key=True)
+    subscription_id = Column(String(36), ForeignKey("subscriptions.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    request_key = Column(String(160), nullable=False)
+    fingerprint = Column(String(64), nullable=False)
+    amount = Column(Integer, nullable=False)
+    currency = Column(String(3), nullable=False)
+    period = Column(String(8), nullable=False)
+    status = Column(String(16), nullable=False, default="pending")
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    paid_until = Column(DateTime)
+
+
+class PaymentEvent(Base):
+    __tablename__ = "payment_events"
+
+    event_id = Column(String(255), primary_key=True)
+    payment_id = Column(String(36), ForeignKey("payments.id"), nullable=False)
+
 
 news_tags = Table(
     "news_tags",
