@@ -5,7 +5,7 @@ DoD Requirements:
 - CLI execution via: python -m backend.services.parsing [options]
 - Config parsing from info/Источники_для_парсинга.md
 - Rate limiting, User-Agent, retries with backoff
-- Deduplication by URL / content_hash
+- Deduplication by normalized URL and text similarity
 - ML classification, tagging, region/language persistence
 - Error isolation: broken sources do not crash the run.
 """
@@ -13,7 +13,6 @@ import argparse
 import logging
 import re
 import sys
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -22,10 +21,10 @@ from sqlalchemy.orm import Session
 
 from backend.app.config import settings
 from backend.db.database import SessionLocal, init_db
+from backend.db.models import Source
 from backend.db.session import DatabaseUnavailable
-from backend.db.models import News, Source
 from backend.parsers.base import get_parser_for_source
-from backend.parsers.runner import content_hash, save_draft
+from backend.parsers.runner import parse_source
 
 logging.basicConfig(
     level=logging.INFO,
@@ -133,7 +132,7 @@ def run_parsing(
 
     1. Gathers active sources (filtered by ID / telegram toggle).
     2. Runs dedicated BaseParser instance for each source with rate limiting, User-Agent & retry.
-    3. Handles deduplication (by URL and SHA-256 content_hash).
+    3. Handles deduplication by URL and text similarity.
     4. Applies ML classification (category, region, language, tags, clickbait).
     5. Persists news records to DB with error isolation (failure of 1 source does not abort the run).
     """
@@ -148,7 +147,7 @@ def run_parsing(
 
     try:
         # 1. Optionally sync sources from markdown config if DB has fewer sources
-        if sources_file or session.query(Source).count() < 10:
+        if not dry_run and (sources_file or session.query(Source).count() < 10):
             sync_markdown_sources_to_db(session, sources_file)
 
         # 2. Select sources to process
@@ -184,94 +183,38 @@ def run_parsing(
             }
 
             try:
-                # 3. Choose dedicated BaseParser implementation
-                parser = get_parser_for_source(source.type, source.url)
-                logger.info(
-                    "Parsing source #%d «%s» using %s (%s)...",
-                    source.id,
-                    source.name,
-                    parser.__class__.__name__,
-                    source.url,
+                # The same ingestion path handles scheduler, CLI and manual API runs.
+                result = parse_source(
+                    session, source, allow_telegram=allow_telegram, dry_run=dry_run,
+                    limit=limit_per_source,
+                    web_parser=get_parser_for_source(source.type, source.url) if source.type != "telegram" else None,
                 )
-
-                target_url = source.url
-                if source.type == "telegram" and source.telegram_channel_id:
-                    target_url = f"https://t.me/s/{source.telegram_channel_id.lstrip('@')}"
-
-                parsed_items = parser.parse(
-                    target_url, source_id=source.id, limit=limit_per_source
-                )
-                source_res["fetched"] = len(parsed_items)
-
-                if limit_per_source and limit_per_source > 0:
-                    parsed_items = parsed_items[:limit_per_source]
-
-                # 4. Deduplicate and persist
-                created_for_source = 0
-                dup_for_source = 0
-
-                for draft in parsed_items:
-                    url = draft.get("original_url") or draft.get("source_url") or ""
-                    title = draft.get("title") or ""
-                    content = draft.get("content") or ""
-                    if not title or not url:
-                        continue
-
-                    digest = content_hash(title, content)
-                    existing = session.query(News).filter(
-                        (News.original_url == url) | (News.content_hash == digest)
-                    ).first()
-
-                    if existing:
-                        dup_for_source += 1
-                        # If existing record has short stub, update it with full text
-                        if content and (not existing.content or len(existing.content) < len(content) - 100):
-                            if not dry_run:
-                                existing.content = content
-                                if not existing.image_url and draft.get("image_url"):
-                                    existing.image_url = draft.get("image_url")
-                                existing.content_hash = digest
-                                session.flush()
-                        continue
-
-                    if dry_run:
-                        created_for_source += 1
-                        continue
-
-                    # Persist using ML analysis
-                    saved = save_draft(session, source, draft)
-                    if saved:
-                        created_for_source += 1
-                    else:
-                        dup_for_source += 1
-
-                source.last_parsed_at = datetime.utcnow()
-                source.status = "active"
+                source_res.update({key: value for key, value in result.items() if key != "items"})
                 if not dry_run:
                     session.commit()
 
-                source_res["created"] = created_for_source
-                source_res["duplicates"] = dup_for_source
-                total_created += created_for_source
-                total_duplicates += dup_for_source
+                total_created += source_res["created"]
+                total_duplicates += source_res["duplicates"]
+                total_errors += int(bool(source_res["error"]))
 
                 logger.info(
                     "Source #%d «%s» completed: fetched=%d, created=+%d, duplicates=%d",
                     source.id,
                     source.name,
                     source_res["fetched"],
-                    created_for_source,
-                    dup_for_source,
+                    source_res["created"],
+                    source_res["duplicates"],
                 )
 
             except (DatabaseUnavailable, SQLAlchemyError):
                 session.rollback()
                 raise
             except Exception as exc:
-                # 5. Error isolation: log error and continue with next source
+                # Error isolation: log error and continue with next source
                 session.rollback()
-                source.status = "error"
-                session.commit()
+                if not dry_run:
+                    source.status = "error"
+                    session.commit()
                 total_errors += 1
                 source_res["error"] = str(exc)
                 logger.error(
