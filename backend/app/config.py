@@ -3,6 +3,7 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
+from backend.config.ads import AdTarget, BillboardId
 from backend.config.database import DatabaseSettings
 from backend.config.dedup import DedupSettings
 
@@ -41,6 +42,8 @@ class Settings(DatabaseSettings, DedupSettings):
     ENABLE_TELEGRAM_PARSING: bool = _bool(os.getenv("ENABLE_TELEGRAM_PARSING"), False)
     DEMO_MODE: bool = _bool(os.getenv("DEMO_MODE"), True)
     CORS_ORIGINS: str = os.getenv("CORS_ORIGINS", "*")
+
+    AD_REDIRECT_TARGETS: dict[BillboardId, AdTarget] = Field(default_factory=dict)
 
     # --- Security & Rate Limiting (Brute-force protection) ---
     AUTH_RATE_LIMIT_ENABLED: bool = _bool(os.getenv("AUTH_RATE_LIMIT_ENABLED"), True)
