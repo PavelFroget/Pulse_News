@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
-from pydantic import Field
+
+from pydantic import Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 
 from backend.config.ads import AdTarget, BillboardId
@@ -40,6 +41,10 @@ class Settings(DatabaseSettings, DedupSettings):
     ENABLE_SCHEDULER: bool = _bool(os.getenv("ENABLE_SCHEDULER"), False)
     SCHEDULER_INTERVAL_MINUTES: int = int(os.getenv("SCHEDULER_INTERVAL_MINUTES", "30"))
     ENABLE_TELEGRAM_PARSING: bool = _bool(os.getenv("ENABLE_TELEGRAM_PARSING"), False)
+    TELEGRAM_API_ID: int | None = Field(default=None, gt=0)
+    TELEGRAM_API_HASH: SecretStr | None = None
+    TELEGRAM_SESSION: SecretStr | None = None
+    TELEGRAM_FETCH_LIMIT: int = Field(default=35, ge=1, le=200)
     DEMO_MODE: bool = _bool(os.getenv("DEMO_MODE"), True)
     CORS_ORIGINS: str = os.getenv("CORS_ORIGINS", "*")
 

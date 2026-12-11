@@ -1,4 +1,5 @@
 from fastapi import Request
+from sqlalchemy import inspect
 from sqlalchemy.orm import declarative_base
 
 from backend.db.session import DatabaseUnavailable, SessionLocal, engine
@@ -29,9 +30,11 @@ def init_db() -> None:
         with engine.begin() as conn:
             migrate_news_dedup(conn)
 
-    # Safe migration for existing SQLite database
-    if engine.dialect.name == "sqlite":
+    # Safe migration for existing SQLite and PostgreSQL databases.
+    if engine.dialect.name in {"sqlite", "postgresql"}:
         with engine.begin() as conn:
-            columns = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(news)").fetchall()]
+            columns = {column["name"] for column in inspect(conn).get_columns("news")}
             if "image_url" not in columns:
                 conn.exec_driver_sql("ALTER TABLE news ADD COLUMN image_url VARCHAR(1000)")
+            if "telegram_metadata" not in columns:
+                conn.exec_driver_sql("ALTER TABLE news ADD COLUMN telegram_metadata JSON")

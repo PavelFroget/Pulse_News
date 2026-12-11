@@ -15,7 +15,7 @@ from backend.app.schemas import (
 )
 from backend.app.security import ensure_owner, get_self_user
 from backend.db.database import get_db
-from backend.db.models import SavedFilter, User, UserPreference, ViewHistory
+from backend.db.models import News, SavedFilter, User, UserPreference, ViewHistory
 
 router = APIRouter(prefix="/users", tags=["Профиль пользователя"])
 
@@ -79,7 +79,8 @@ def get_history(
 ):
     rows = (
         db.query(ViewHistory)
-        .filter(ViewHistory.user_id == current_user.id)
+        .join(ViewHistory.news)
+        .filter(ViewHistory.user_id == current_user.id, News.content_status != "deleted")
         .order_by(desc(ViewHistory.viewed_at))
         .limit(min(limit, 200))
         .all()

@@ -187,6 +187,7 @@ class News(Base):
     cluster_id = Column(Integer, nullable=True, index=True)
     canonical_news_id = Column(Integer, ForeignKey("news.id", ondelete="SET NULL"), nullable=True)
     external_message_id = Column(String(100), nullable=True)
+    telegram_metadata = Column(JSON, nullable=True)
     language_code = Column(String(10), default="ru", nullable=False)
     is_explicit = Column(Boolean, default=False, nullable=False)
     clickbait_score = Column(Float, default=0.0, nullable=False)
@@ -201,6 +202,10 @@ class News(Base):
     bookmarks = relationship("Bookmark", back_populates="news", cascade="all, delete-orphan")
     view_history = relationship("ViewHistory", back_populates="news", cascade="all, delete-orphan")
     canonical = relationship("News", remote_side=[id], foreign_keys=[canonical_news_id])
+
+    @property
+    def deleted(self) -> bool:
+        return self.content_status == "deleted"
 
 
 class Bookmark(Base):
