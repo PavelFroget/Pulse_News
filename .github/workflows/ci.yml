@@ -2,7 +2,7 @@ name: PulseNews CI
 on:
   push:
   pull_request:
-    branches: [main]
+    branches: [master]
   workflow_dispatch:
 
 permissions:
