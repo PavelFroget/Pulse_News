@@ -15,6 +15,7 @@ from backend.app.schemas import AiSummaryResponse, DatabaseId, NewsCreate, NewsF
 from backend.app.security import (
     get_current_user,
     get_current_user_optional,
+    has_auth_header,
     premium_access,
     require_admin,
 )
@@ -47,7 +48,7 @@ class DefaultFeedCacheRoute(APIRoute):
         async def cached_feed(request: Request) -> Response:
             ttl = settings.FEED_CACHE_TTL_SECONDS
             # Only this public, parameter-free request can skip the sync dependencies.
-            if (ttl > 0 and not request.scope["query_string"] and "Authorization" not in request.headers
+            if (ttl > 0 and not request.scope["query_string"] and not has_auth_header(request)
                     and not getattr(request.app.state, "initializing", False)):
                 if (body := _read_default_feed(request, ttl)) is not None:
                     return _cache_hit(body)
@@ -123,7 +124,7 @@ def get_news_feed(
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
     ttl = settings.FEED_CACHE_TTL_SECONDS
-    cacheable = ttl > 0 and current_user is None and "Authorization" not in request.headers and filters == DEFAULT_FEED
+    cacheable = ttl > 0 and current_user is None and not has_auth_header(request) and filters == DEFAULT_FEED
     if cacheable and (body := _read_default_feed(request, ttl)) is not None:
         return _cache_hit(body)
 
