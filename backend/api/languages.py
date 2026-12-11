@@ -3,7 +3,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from backend.app.schemas import LanguageCreate, LanguageOut, LanguageUpdate
+from backend.app.schemas import DatabaseId, LanguageCreate, LanguageOut, LanguageUpdate
 from backend.app.security import require_admin
 from backend.db.database import get_db
 from backend.db.models import Language, News
@@ -17,7 +17,7 @@ def list_languages(db: Session = Depends(get_db)):
 
 
 @router.get("/{language_id}", response_model=LanguageOut)
-def get_language(language_id: int, db: Session = Depends(get_db)):
+def get_language(language_id: DatabaseId, db: Session = Depends(get_db)):
     language = db.query(Language).filter(Language.id == language_id).first()
     if not language:
         raise HTTPException(status_code=404, detail="Язык не найден")
@@ -36,7 +36,7 @@ def create_language(payload: LanguageCreate, db: Session = Depends(get_db), _=De
 
 
 @router.put("/{language_id}", response_model=LanguageOut)
-def update_language(language_id: int, payload: LanguageUpdate, db: Session = Depends(get_db), _=Depends(require_admin)):
+def update_language(language_id: DatabaseId, payload: LanguageUpdate, db: Session = Depends(get_db), _=Depends(require_admin)):
     language = db.query(Language).filter(Language.id == language_id).first()
     if not language:
         raise HTTPException(status_code=404, detail="Язык не найден")
@@ -48,7 +48,7 @@ def update_language(language_id: int, payload: LanguageUpdate, db: Session = Dep
 
 
 @router.delete("/{language_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_language(language_id: int, db: Session = Depends(get_db), _=Depends(require_admin)):
+def delete_language(language_id: DatabaseId, db: Session = Depends(get_db), _=Depends(require_admin)):
     language = db.query(Language).filter(Language.id == language_id).first()
     if not language:
         raise HTTPException(status_code=404, detail="Язык не найден")
