@@ -5,7 +5,9 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
+from backend.config.ads import AdTarget, BillboardId
 from backend.config.database import DatabaseSettings
+from backend.config.dedup import DedupSettings
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 # Public legacy defaults and sample values are not valid non-demo secrets.
@@ -17,7 +19,7 @@ KNOWN_INSECURE_KEY_HASHES = {
 }
 
 
-class Settings(DatabaseSettings):
+class Settings(DatabaseSettings, DedupSettings):
     PROJECT_NAME: str = "PulseNews — агрегатор новостей"
     VERSION: str = "1.0.0"
     API_PREFIX: str = "/api"
@@ -40,6 +42,8 @@ class Settings(DatabaseSettings):
     ENABLE_TELEGRAM_PARSING: bool = False
     DEMO_MODE: bool = True
     CORS_ORIGINS: str = "*"
+
+    AD_REDIRECT_TARGETS: dict[BillboardId, AdTarget] = Field(default_factory=dict)
 
     # --- Security & Rate Limiting (Brute-force protection) ---
     AUTH_RATE_LIMIT_ENABLED: bool = True

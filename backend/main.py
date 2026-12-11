@@ -11,7 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from backend.api import admin, auth, bookmarks, categories, health, languages, ml, news, parser, regions, sources, tags, users
+from backend.api import admin, ads, auth, bookmarks, categories, health, languages, ml, news, parser, regions, sources, tags, users
 from backend.app.config import settings
 from backend.db import database
 from backend.db.session import DatabaseUnavailable, is_unavailable
@@ -113,6 +113,7 @@ app.add_middleware(
 
 for router in (
     health.router,
+    ads.router,
     auth.router,
     news.router,
     regions.router,
