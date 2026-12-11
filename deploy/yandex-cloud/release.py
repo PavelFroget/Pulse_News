@@ -170,10 +170,7 @@ class Container:
         self.change(f"{self.url}:rollback", {"revisionId": revision})
 
     def deploy(self, payload):
-        revision = self.change(f"{CONTAINERS}/revisions:deploy", payload).get("id")
-        if not revision:
-            raise ReleaseError("Cloud did not report the ID of the deployed revision")
-        return revision
+        return deploy_revision(payload, self.token)
 
     def verify(self, revision, *, require_site=False):
         for _ in range(12):
@@ -220,6 +217,55 @@ def revision_spec(container_id):
             for key in ("DATABASE_URL", "SECRET_KEY")
         ],
     }
+
+
+def deploy_revision(payload, token):
+    """Deploy through the CLI: the REST gateway denies service-account secrets to Lockbox."""
+    cli = os.environ.get("YC_CLI", "yc")
+    args = [
+        cli, "serverless", "container", "revision", "deploy",
+        "--container-id", payload["containerId"],
+        "--image", payload["imageSpec"]["imageUrl"],
+        "--description", payload["description"],
+        "--service-account-id", payload["serviceAccountId"],
+        "--network-id", payload["connectivity"]["networkId"],
+        "--memory", f'{int(payload["resources"]["memory"]) // (1024 * 1024)}MB',
+        "--cores", payload["resources"]["cores"],
+        "--core-fraction", payload["resources"]["coreFraction"],
+        "--execution-timeout", payload["executionTimeout"],
+        "--concurrency", payload["concurrency"],
+        "--zone-instances-limit", payload["scalingPolicy"]["zoneInstancesLimit"],
+        "--log-folder-id", payload["logOptions"]["folderId"],
+        "--format", "json",
+        "--no-cli-auto-prompt",
+    ]
+    for name, value in payload["imageSpec"]["environment"].items():
+        args += ["--environment", f"{name}={value}"]
+    for secret in payload["secrets"]:
+        args += ["--secret", ",".join((
+            f'id={secret["id"]}', f'version-id={secret["versionId"]}',
+            f'key={secret["key"]}', f'environment-variable={secret["environmentVariable"]}'))]
+    try:
+        result = subprocess.run(args, text=True, capture_output=True, timeout=240,
+                                env=dict(os.environ, YC_TOKEN=token))
+    except FileNotFoundError:
+        raise ReleaseError("Install the Yandex Cloud CLI (yc) to deploy a revision with Lockbox secrets") from None
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ReleaseError(f"Cannot run the Yandex Cloud CLI: {error}") from None
+    if result.returncode != 0:
+        lines = [line.strip() for line in result.stderr.splitlines() if line.strip()]
+        message = next((line for line in lines if line.startswith("ERROR:")),
+                       lines[-1] if lines else "unknown error")
+        if "desc = " in message:
+            message = message.split("desc = ", 1)[1]
+        raise ReleaseError(f"Yandex Cloud CLI could not deploy the revision: {message[:300]}")
+    try:
+        revision = json.loads(result.stdout).get("id")
+    except (ValueError, AttributeError):
+        raise ReleaseError("Yandex Cloud CLI returned an unexpected result") from None
+    if not revision:
+        raise ReleaseError("Yandex Cloud CLI did not report the deployed revision ID")
+    return revision
 
 
 def docker_environment(directory):

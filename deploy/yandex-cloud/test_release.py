@@ -5,7 +5,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-from release import Container, OperationUncertain, ReleaseError, RequestError, docker_environment, release, rollback, site_ready
+from release import (Container, OperationUncertain, ReleaseError, RequestError, deploy_revision,
+                     docker_environment, release, rollback, site_ready)
 
 
 class ReleaseTests(unittest.TestCase):
@@ -103,14 +104,59 @@ class OperationTests(unittest.TestCase):
         with self.assertRaisesRegex(OperationUncertain, "operation not confirmed"):
             self.container.wait({"id": "operation", "done": False})
 
-    @patch("release.request_json", side_effect=RequestError("connection lost"))
-    def test_deploy_transport_error_does_not_confirm_that_request_was_rejected(self, fetch):
-        with self.assertRaisesRegex(OperationUncertain, "operation may have been accepted"):
-            self.container.deploy({})
+    @patch("release.deploy_revision", return_value="new")
+    def test_deploy_uses_the_cloud_cli(self, deploy):
+        self.assertEqual(self.container.deploy({"imageSpec": {"imageUrl": "image"}}), "new")
+        self.assertEqual(deploy.call_args.args[1], "token")
 
-    @patch("release.request_json", return_value={"id": "operation", "done": True, "response": {"id": "new"}})
-    def test_deploy_reads_revision_id_from_operation_response(self, fetch):
-        self.assertEqual(self.container.deploy({}), "new")
+
+class DeployCliTests(unittest.TestCase):
+    payload = {
+        "containerId": "container",
+        "description": "git:abc;config:def",
+        "resources": {"cores": "1", "memory": str(1024**3), "coreFraction": "100"},
+        "executionTimeout": "30s",
+        "concurrency": "8",
+        "serviceAccountId": "runtime",
+        "connectivity": {"networkId": "network"},
+        "scalingPolicy": {"zoneInstancesLimit": "2"},
+        "logOptions": {"folderId": "folder"},
+        "imageSpec": {"imageUrl": "cr.yandex/registry/backend@sha256:" + "b" * 64,
+                      "environment": {"DEMO_MODE": "false", "CORS_ORIGINS": ""}},
+        "secrets": [{"id": "secret", "versionId": "version", "key": "DATABASE_URL",
+                     "environmentVariable": "DATABASE_URL"}],
+    }
+
+    @patch("release.subprocess.run")
+    def test_cli_gets_secrets_resources_and_token(self, run):
+        run.return_value = Mock(returncode=0, stdout='{"id": "revision"}', stderr="")
+        self.assertEqual(deploy_revision(self.payload, "token"), "revision")
+        args = run.call_args.args[0]
+        self.assertEqual(args[args.index("--memory") + 1], "1024MB")
+        self.assertIn("id=secret,version-id=version,key=DATABASE_URL,environment-variable=DATABASE_URL", args)
+        self.assertIn("DEMO_MODE=false", args)
+        self.assertIn("CORS_ORIGINS=", args)
+        self.assertEqual(run.call_args.kwargs["env"]["YC_TOKEN"], "token")
+
+    @patch("release.subprocess.run")
+    def test_cli_failure_is_reported(self, run):
+        run.return_value = Mock(returncode=1, stdout="", stderr="ERROR: Permission denied\n")
+        with self.assertRaisesRegex(ReleaseError, "Permission denied"):
+            deploy_revision(self.payload, "token")
+
+    @patch("release.subprocess.run")
+    def test_cli_failure_keeps_the_rpc_message(self, run):
+        run.return_value = Mock(returncode=1, stdout="", stderr=(
+            "ERROR: execute command: run command: x-request-id = 1 rpc error: code = NotFound "
+            "desc = Image not found: cr.yandex/x\n\nUse x-request-id for investigation\n"))
+        with self.assertRaisesRegex(ReleaseError, "^Yandex Cloud CLI could not deploy the revision: "
+                                                 "Image not found: cr.yandex/x$"):
+            deploy_revision(self.payload, "token")
+
+    @patch("release.subprocess.run", side_effect=FileNotFoundError())
+    def test_missing_cli_has_an_actionable_error(self, run):
+        with self.assertRaisesRegex(ReleaseError, "Install the Yandex Cloud CLI"):
+            deploy_revision(self.payload, "token")
 
 
 class SiteTests(unittest.TestCase):
