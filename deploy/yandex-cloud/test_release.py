@@ -144,22 +144,20 @@ class DeployCliTests(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseError, "Resource exhausted"):
             deploy_revision(self.payload, "token")
 
-    @patch("release.request_json")
     @patch("release.subprocess.run")
-    def test_permission_denied_falls_back_to_lockbox_values(self, run, request_json):
+    def test_permission_denied_falls_back_to_lockbox_values(self, run):
         denied = Mock(returncode=1, stdout="", stderr=(
             "ERROR: rpc error: code = PermissionDenied desc = Permission denied\n"))
+        payload = Mock(returncode=0, stdout="postgresql://u:p@db/x\n", stderr="")
         deployed = Mock(returncode=0, stdout='{"id": "revision"}', stderr="")
-        run.side_effect = [denied, deployed]
-        request_json.return_value = {"entries": [
-            {"key": "DATABASE_URL", "textValue": "postgresql://u:p@db/x"}]}
+        run.side_effect = [denied, payload, deployed]
         self.assertEqual(deploy_revision(self.payload, "token"), "revision")
-        self.assertEqual(run.call_count, 2)
-        retried = run.call_args_list[1].args[0]
+        self.assertEqual(run.call_count, 3)
+        self.assertIn("payload", run.call_args_list[1].args[0])
+        retried = run.call_args_list[2].args[0]
         self.assertIn("--environment", retried)
         self.assertIn("DATABASE_URL=postgresql://u:p@db/x", retried)
         self.assertNotIn("--secret", retried)
-        request_json.assert_called_once()
 
     @patch("release.subprocess.run")
     def test_cli_failure_keeps_the_rpc_message(self, run):

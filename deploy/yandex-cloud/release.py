@@ -15,7 +15,6 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 CONTAINERS = "https://serverless-containers.api.cloud.yandex.net/containers/v1"
-LOCKBOX = "https://lockbox.api.cloud.yandex.net/lockbox/v1"
 OPERATIONS = "https://operation.api.cloud.yandex.net/operations"
 EXCHANGE = "https://auth.yandex.cloud/oauth/token"
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -230,24 +229,28 @@ def secret_arguments(payload):
     return arguments
 
 
-def lockbox_environment(payload, token):
+def lockbox_environment(payload, environment):
     """Return CLI arguments with the values read from Lockbox at deploy time.
 
     The container API can reject Lockbox references from a service account even when that account
     can read the payload, so the same secret values are passed as environment variables instead.
     """
-    entries = {}
-    for secret in payload["secrets"]:
-        try:
-            data = request_json(
-                f'{LOCKBOX}/secrets/{secret["id"]}/versions/{secret["versionId"]}/payload', token=token)
-        except ReleaseError as error:
-            raise ReleaseError(f'Cannot read Lockbox secret {secret["id"]}: {error}') from None
-        entries.update({entry["key"]: entry.get("textValue") for entry in data.get("entries", [])})
+    cli = os.environ.get("YC_CLI", "yc")
+    folder = payload["logOptions"]["folderId"]
     arguments = []
     for secret in payload["secrets"]:
-        value = entries.get(secret["key"])
-        if value is None:
+        try:
+            result = subprocess.run(
+                [cli, "lockbox", "payload", "get", "--id", secret["id"],
+                 "--version-id", secret["versionId"], "--key", secret["key"],
+                 "--folder-id", folder],
+                text=True, capture_output=True, timeout=120, env=environment)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise ReleaseError(f"Cannot run the Yandex Cloud CLI: {error}") from None
+        if result.returncode != 0:
+            raise ReleaseError(f'Cannot read the Lockbox secret {secret["id"]} key {secret["key"]}')
+        value = result.stdout.rstrip("\r\n")
+        if not value:
             raise ReleaseError(f'Lockbox secret {secret["id"]} has no text value for {secret["key"]}')
         arguments += ["--environment", f'{secret["environmentVariable"]}={value}']
     return arguments
@@ -300,7 +303,7 @@ def deploy_revision(payload, token):
     if result.returncode != 0 and "permission denied" in describe(result).lower():
         print("::warning::Yandex Cloud rejected Lockbox references from the service account; "
               "passing the same values as environment variables", flush=True)
-        result = run_cli(lockbox_environment(payload, token))
+        result = run_cli(lockbox_environment(payload, environment))
     if result.returncode != 0:
         raise ReleaseError(f"Yandex Cloud CLI could not deploy the revision: {describe(result)[:300]}")
     try:
