@@ -26,9 +26,12 @@ def create(payload: SubscriptionCreate, user: User = Depends(get_self_user), db:
         return JSONResponse({"status": "pending", "payment_id": pending.payment_id}, status_code=202)
 
 
-@router.get("/me", response_model=SubscriptionResponse)
-def mine(user: User = Depends(get_self_user), db: Session = Depends(get_db)):
-    return subscription.describe(subscription.current(db, user.id))
+@router.get("/me", response_model=SubscriptionResponse | None)
+def mine(user: User = Depends(get_self_user), db: Session = Depends(get_db), allow_missing: bool = False):
+    current = subscription.current(db, user.id)
+    if current is None and allow_missing:
+        return None
+    return subscription.describe(current)
 
 
 @router.delete("/me", response_model=SubscriptionResponse)
