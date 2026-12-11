@@ -1,44 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { CheckCircle, Close, Lock, Shield } from './Icons'
+import { CheckCircle, Close, Shield } from './Icons'
 import { createSubscription, formatPrice } from '../api/subscriptions'
 import { useAuth } from '../context/AuthContext'
 
-const wait = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms))
-
-const onlyDigits = (value) => String(value || '').replace(/\D/g, '')
-
-const formatCardNumber = (value) =>
-  onlyDigits(value)
-    .slice(0, 19)
-    .replace(/(\d{4})(?=\d)/g, '$1 ')
-    .trim()
-
-const formatExpiry = (value) => {
-  const digits = onlyDigits(value).slice(0, 4)
-  if (digits.length <= 2) return digits
-  return `${digits.slice(0, 2)}/${digits.slice(2)}`
-}
-
-function validate(form) {
-  const number = onlyDigits(form.number)
-  if (number !== '4242424242424242') {
-    return { field: 'number', message: 'Используйте только тестовую карту 4242 4242 4242 4242. Не вводите настоящие платёжные данные.' }
-  }
-  if (!/^\d{2}\/\d{2}$/.test(form.expiry)) return { field: 'expiry', message: 'Введите срок действия в формате ММ/ГГ.' }
-  const [month, year] = form.expiry.split('/').map(Number)
-  const expiryDate = new Date(2000 + year, month, 1)
-  if (month < 1 || month > 12) return { field: 'expiry', message: 'Проверьте месяц окончания действия карты.' }
-  if (expiryDate <= new Date()) return { field: 'expiry', message: 'Срок действия карты истёк.' }
-  if (onlyDigits(form.cvc).length < 3) return { field: 'cvc', message: 'Введите тестовый CVC/CVV (3–4 цифры).' }
-  if (form.holder.trim().length < 2) return { field: 'holder', message: 'Укажите тестовое имя владельца карты.' }
-  if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) return { field: 'email', message: 'Укажите корректный email для чека.' }
-  return null
-}
-
 function paymentErrorMessage(error, simulate) {
   if (simulate === 'declined' || error?.status === 402) {
-    return 'Платёж отклонён банком. Подписка не активирована. Проверьте тестовые данные и повторите попытку.'
+    return 'Имитатор отклонил тестовый платёж. Выберите успешную оплату для повторной попытки.'
   }
   if (simulate === 'timeout' || [408, 504].includes(error?.status) || ['TypeError', 'AbortError', 'TimeoutError'].includes(error?.name)) {
     return 'Платёжный сервис не ответил вовремя. Подтверждение не получено. Проверьте статус подписки перед повторной попыткой.'
@@ -56,18 +24,12 @@ export default function PaymentModal({
   simulate = '',
 }) {
   const { user } = useAuth()
-  const [form, setForm] = useState({
-    number: '',
-    holder: '',
-    expiry: '',
-    cvc: '',
-    email: '',
-  })
   const [agree, setAgree] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [fieldError, setFieldError] = useState('')
   const [simulation, setSimulation] = useState(simulate)
+  const checkoutKey = useRef(null)
   const dialogRef = useRef(null)
   const firstFieldRef = useRef(null)
   const errorRef = useRef(null)
@@ -84,19 +46,13 @@ export default function PaymentModal({
 
   useEffect(() => {
     requestVersionRef.current += 1
-    setForm({
-      number: '',
-      holder: '',
-      expiry: '',
-      cvc: '',
-      email: user?.email || '',
-    })
     setAgree(false)
     setBusy(false)
     setError('')
     setFieldError('')
     setSimulation(simulateRef.current)
     busyRef.current = false
+    checkoutKey.current = null
     if (!open) return
 
     const previousFocus = document.activeElement
@@ -152,24 +108,10 @@ export default function PaymentModal({
 
   if (!open || !plan) return null
 
-  const update = (key, value) => {
-    setForm((prev) => ({ ...prev, [key]: value }))
-    if (error) {
-      setError('')
-      setFieldError('')
-    }
-  }
-
   const submit = async (event) => {
     event.preventDefault()
     if (busyRef.current) return
 
-    const validationError = validate(form)
-    if (validationError) {
-      setFieldError(validationError.field)
-      setError(validationError.message)
-      return
-    }
     if (!agree) {
       setFieldError('consent')
       setError('Подтвердите согласие с офертой и условиями возврата.')
@@ -182,26 +124,22 @@ export default function PaymentModal({
     setFieldError('')
     const version = requestVersionRef.current
 
-    if (simulation === 'declined' || simulation === 'timeout') {
-      await wait(simulation === 'timeout' ? 1500 : 1000)
-      if (version !== requestVersionRef.current) return
-      busyRef.current = false
-      setBusy(false)
-      setError(paymentErrorMessage(null, simulation))
-      return
-    }
-
     try {
+      if (simulation === 'timeout') throw new Error('Тестовый тайм-аут. Измените сценарий и повторите попытку.')
+      checkoutKey.current ??= crypto.randomUUID()
       const subscription = await createSubscription({
         planId: plan.id,
-        period,
-        plan,
+        paymentMethodToken: simulation === 'declined' ? 'pm_declined' : 'pm_demo',
+        idempotencyKey: checkoutKey.current,
       })
       if (version === requestVersionRef.current) onSuccessRef.current?.(subscription)
     } catch (err) {
       if (version !== requestVersionRef.current) return
       busyRef.current = false
       setBusy(false)
+      if (err.status === 402) {
+        checkoutKey.current = null
+      }
       setError(paymentErrorMessage(err, simulation))
     }
   }
@@ -224,7 +162,7 @@ export default function PaymentModal({
       >
         <div className="premium-modal__head">
           <div>
-            <p className="tech-acid">payment://demo</p>
+            <p className="tech-acid">Демо-оплата</p>
             <h2 id="premium-payment-title" className="premium-modal__title font-display font-bold uppercase tracking-tight">
               Оформление Premium
             </h2>
@@ -241,12 +179,7 @@ export default function PaymentModal({
         </div>
 
         <p id="premium-payment-description" className="premium-modal__description">
-          Шаг 2 из 2 — демонстрация оплаты. Реальные деньги не списываются.
-        </p>
-
-        <p className="premium-demo-warning" role="note">
-          Не вводите настоящие платёжные данные. Тестовая карта: <strong>4242 4242 4242 4242</strong>,
-          любое тестовое имя, будущий срок действия и CVC 123.
+          Учебная подписка в рублях. Выберите результат тестового платежа. Деньги с карты не списываются.
         </p>
 
         <div className="premium-pay-summary">
@@ -261,98 +194,10 @@ export default function PaymentModal({
         </div>
 
         <form onSubmit={submit} className="premium-pay-form" autoComplete="off" noValidate>
-          <label className="premium-field">
-            <span>Номер карты</span>
-            <div className="premium-field__control">
-              <input
-                ref={firstFieldRef}
-                type="text"
-                name="number"
-                inputMode="numeric"
-                autoComplete="off"
-                maxLength={23}
-                value={form.number}
-                onChange={(event) => update('number', formatCardNumber(event.target.value))}
-                placeholder="4242 4242 4242 4242"
-                aria-invalid={fieldError === 'number'}
-                aria-describedby={fieldError === 'number' ? 'premium-payment-error' : undefined}
-                disabled={busy}
-              />
-              <span className="premium-field__icon" aria-hidden="true">
-                <Lock className="h-4 w-4" />
-              </span>
-            </div>
-          </label>
-
-          <label className="premium-field">
-            <span>Владелец карты</span>
-            <input
-              type="text"
-              name="holder"
-              autoComplete="off"
-              maxLength={80}
-              value={form.holder}
-              onChange={(event) => update('holder', event.target.value.toUpperCase())}
-              placeholder="IVAN IVANOV"
-              aria-invalid={fieldError === 'holder'}
-              aria-describedby={fieldError === 'holder' ? 'premium-payment-error' : undefined}
-              disabled={busy}
-            />
-          </label>
-
-          <div className="premium-pay-form__row">
-            <label className="premium-field">
-              <span>Срок действия</span>
-              <input
-                type="text"
-                name="expiry"
-                inputMode="numeric"
-                autoComplete="off"
-                maxLength={5}
-                value={form.expiry}
-                onChange={(event) => update('expiry', formatExpiry(event.target.value))}
-                placeholder="12/28"
-                aria-invalid={fieldError === 'expiry'}
-                aria-describedby={fieldError === 'expiry' ? 'premium-payment-error' : undefined}
-                disabled={busy}
-              />
-            </label>
-            <label className="premium-field">
-              <span>CVC / CVV</span>
-              <input
-                type="password"
-                name="cvc"
-                inputMode="numeric"
-                autoComplete="off"
-                maxLength={4}
-                value={form.cvc}
-                onChange={(event) => update('cvc', onlyDigits(event.target.value).slice(0, 4))}
-                placeholder="•••"
-                aria-invalid={fieldError === 'cvc'}
-                aria-describedby={fieldError === 'cvc' ? 'premium-payment-error' : undefined}
-                disabled={busy}
-              />
-            </label>
-          </div>
-
-          <label className="premium-field">
-            <span>Email для чека</span>
-            <input
-              type="email"
-              name="email"
-              autoComplete="email"
-              value={form.email}
-              onChange={(event) => update('email', event.target.value)}
-              placeholder="you@example.com"
-              aria-invalid={fieldError === 'email'}
-              aria-describedby={fieldError === 'email' ? 'premium-payment-error' : undefined}
-              disabled={busy}
-            />
-          </label>
-
           <label className="premium-consent">
             <input
               type="checkbox"
+              ref={firstFieldRef}
               name="consent"
               aria-invalid={fieldError === 'consent'}
               aria-describedby={fieldError === 'consent' ? 'premium-payment-error' : undefined}
@@ -380,6 +225,7 @@ export default function PaymentModal({
           <label className="premium-field">
             <span>Результат демо-оплаты</span>
             <select value={simulation} onChange={(event) => {
+              checkoutKey.current = null
               setSimulation(event.target.value)
               setError('')
               setFieldError('')
@@ -403,7 +249,7 @@ export default function PaymentModal({
               ) : (
                 <>
                   <Shield className="h-4 w-4" aria-hidden="true" />
-                  Оплатить {formatPrice(plan, period)}
+                  Проверить оплату {formatPrice(plan, period)}
                 </>
               )}
             </button>
@@ -411,7 +257,7 @@ export default function PaymentModal({
 
           <p className="premium-demo-note premium-demo-note--muted">
             <CheckCircle className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />
-            Учебный проект: реальные списания не производятся. Тестовая карта — 4242 4242 4242 4242.
+            Автопродление использует тот же имитатор платежей.
           </p>
         </form>
       </div>

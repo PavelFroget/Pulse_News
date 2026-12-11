@@ -5,6 +5,7 @@ import NewsCard from '../components/NewsCard'
 import PageHeader from '../components/PageHeader'
 import { Bookmark, Download, Sparkles } from '../components/Icons'
 import { useAuth } from '../context/AuthContext'
+import { fetchMySubscription } from '../api/subscriptions'
 import { api, downloadFile, plural } from '../lib/api'
 
 export default function BookmarksPage() {
@@ -13,7 +14,17 @@ export default function BookmarksPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState('')
-  const canExport = hasRole('premium', 'admin')
+  const [subscription, setSubscription] = useState(null)
+  const canExport = hasRole('admin') || (subscription?.user_id === user?.id &&
+    ['active', 'canceled'].includes(subscription?.status))
+
+  useEffect(() => {
+    let current = true
+    fetchMySubscription(user).then((value) => {
+      if (current) setSubscription(value)
+    }).catch((err) => { if (current) setError(err.message) })
+    return () => { current = false }
+  }, [user])
 
   const load = () => {
     setLoading(true)

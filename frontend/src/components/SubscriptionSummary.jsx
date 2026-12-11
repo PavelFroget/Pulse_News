@@ -23,7 +23,7 @@ export default function SubscriptionSummary() {
     return () => { cancelled = true }
   }, [user, attempt])
 
-  const active = subscription?.status === 'active' && String(subscription.user_id) === String(user?.id)
+  const active = ['active', 'canceled'].includes(subscription?.status) && String(subscription.user_id) === String(user?.id)
 
   return (
     <section className="card premium-profile-summary mt-6 p-6" aria-labelledby="profile-subscription-title">
@@ -45,7 +45,7 @@ export default function SubscriptionSummary() {
             <>
               <p>{formatSubscriptionPrice(subscription)}</p>
               {subscription.expires_at && <p>Действует до: {formatDate(subscription.expires_at, false)}</p>}
-              {subscription.source === 'local' && <p>Демо-подписка в этом браузере. Серверные права не меняются.</p>}
+              {!subscription.auto_renew && <p>Автопродление отключено.</p>}
             </>
           )}
         </div>
