@@ -94,7 +94,7 @@ OIDC разрешён только для конкретного GitHub-репо
 
 | Аккаунт | Роли и область действия |
 | --- | --- |
-| `pulsenews-staging-cd` | `container-registry.images.pusher` на registry; `serverless-containers.editor` на контейнер; `iam.serviceAccounts.user` на runtime-аккаунт; `vpc.user` только на каталог стенда. |
+| `pulsenews-staging-cd` | `container-registry.images.pusher` на registry; `serverless-containers.editor` на контейнер; `iam.serviceAccounts.user` на runtime-аккаунт; `vpc.user` только на каталог стенда; `lockbox.payloadViewer` на секрет приложения — для резервного чтения значений при выкладке. |
 | `pulsenews-staging-runtime` | `container-registry.images.puller` на registry; `lockbox.payloadViewer` только на секрет приложения; `logging.writer` в каталоге стенда. |
 
 ### Выкладка без GitHub

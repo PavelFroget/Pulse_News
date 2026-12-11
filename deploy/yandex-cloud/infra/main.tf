@@ -237,6 +237,15 @@ resource "yandex_lockbox_secret_iam_member" "read_payload" {
   member    = local.runtime_member
 }
 
+# The container API can reject Lockbox references from the CD service account, so the release reads
+# the same values through the CLI and passes them to the revision as environment variables.
+resource "yandex_lockbox_secret_iam_member" "deploy_read_payload" {
+  count     = local.github_deploy_configured ? 1 : 0
+  secret_id = yandex_lockbox_secret.app.id
+  role      = "lockbox.payloadViewer"
+  member    = local.deploy_member
+}
+
 resource "yandex_resourcemanager_folder_iam_member" "write_logs" {
   folder_id = yandex_resourcemanager_folder.staging.id
   role      = "logging.writer"
