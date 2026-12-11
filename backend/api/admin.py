@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from backend.app.schemas import AdminStats, AdminUserUpdate, UserOut
+from backend.app.schemas import DatabaseId, AdminStats, AdminUserUpdate, UserOut
 from backend.app.security import require_admin
 from backend.db.database import get_db
 from backend.db.models import (
@@ -46,7 +46,7 @@ def list_users(db: Session = Depends(get_db), _=Depends(require_admin)):
 
 @router.put("/users/{user_id}", response_model=UserOut)
 def update_user(
-    user_id: int,
+    user_id: DatabaseId,
     payload: AdminUserUpdate,
     db: Session = Depends(get_db),
     _=Depends(require_admin),

@@ -3,7 +3,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from backend.app.schemas import SourceCreate, SourceOut, SourceUpdate
+from backend.app.schemas import DatabaseId, SourceCreate, SourceOut, SourceUpdate
 from backend.app.security import require_admin
 from backend.db.database import get_db
 from backend.db.models import News, Source
@@ -17,7 +17,7 @@ def list_sources(db: Session = Depends(get_db)):
 
 
 @router.get("/{source_id}", response_model=SourceOut)
-def get_source(source_id: int, db: Session = Depends(get_db)):
+def get_source(source_id: DatabaseId, db: Session = Depends(get_db)):
     source = db.query(Source).filter(Source.id == source_id).first()
     if not source:
         raise HTTPException(status_code=404, detail="Источник не найден")
@@ -38,7 +38,7 @@ def create_source(payload: SourceCreate, db: Session = Depends(get_db), _=Depend
 
 
 @router.put("/{source_id}", response_model=SourceOut)
-def update_source(source_id: int, payload: SourceUpdate, db: Session = Depends(get_db), _=Depends(require_admin)):
+def update_source(source_id: DatabaseId, payload: SourceUpdate, db: Session = Depends(get_db), _=Depends(require_admin)):
     source = db.query(Source).filter(Source.id == source_id).first()
     if not source:
         raise HTTPException(status_code=404, detail="Источник не найден")
@@ -51,7 +51,7 @@ def update_source(source_id: int, payload: SourceUpdate, db: Session = Depends(g
 
 @router.delete("/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_source(
-    source_id: int,
+    source_id: DatabaseId,
     cascade: bool = True,
     db: Session = Depends(get_db),
     _=Depends(require_admin),
@@ -76,7 +76,7 @@ def delete_source(
 
 
 @router.post("/{source_id}/parse")
-def parse_source_now(source_id: int, db: Session = Depends(get_db), _=Depends(require_admin)):
+def parse_source_now(source_id: DatabaseId, db: Session = Depends(get_db), _=Depends(require_admin)):
     source = db.query(Source).filter(Source.id == source_id).first()
     if not source:
         raise HTTPException(status_code=404, detail="Источник не найден")
