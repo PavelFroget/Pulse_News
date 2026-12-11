@@ -1,7 +1,9 @@
 import unittest
-from unittest.mock import Mock
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
 
-from release import ReleaseError, release, rollback
+from release import Container, OperationUncertain, ReleaseError, RequestError, docker_environment, release, rollback
 
 
 class ReleaseTests(unittest.TestCase):
@@ -60,6 +62,13 @@ class ReleaseTests(unittest.TestCase):
             release(self.container, self.commit, self.image, {"imageSpec": {}})
         self.container.activate.assert_not_called()
 
+    def test_unknown_cloud_operation_does_not_race_or_claim_a_rollback(self):
+        self.container.deploy.side_effect = OperationUncertain("operation still pending")
+        with self.assertRaisesRegex(OperationUncertain, "operation still pending"):
+            release(self.container, self.commit, self.image, {"imageSpec": {}})
+        self.container.activate.assert_not_called()
+        self.container.verify.assert_not_called()
+
     def test_manual_rollback_verifies_revision(self):
         self.container.revisions.return_value = iter([
             {"id": "new", "status": "ACTIVE"},
@@ -73,3 +82,50 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseError, "not available"):
             rollback(self.container, "foreign")
         self.container.activate.assert_not_called()
+
+
+class OperationTests(unittest.TestCase):
+    def setUp(self):
+        with patch("release.request_json", return_value={"url": "https://staging.example.invalid/", "folderId": "folder"}):
+            self.container = Container("token", "container", "folder")
+
+    @patch("release.sleep")
+    @patch("release.request_json", side_effect=[RequestError("transient"), {"done": True, "response": {"id": "new"}}])
+    def test_wait_recovers_from_temporary_polling_error(self, fetch, sleep):
+        result = self.container.wait({"id": "operation", "done": False})
+        self.assertEqual(result["id"], "new")
+        self.assertEqual(fetch.call_count, 2)
+
+    @patch("release.monotonic", side_effect=[0, 241])
+    def test_wait_reports_operation_id_on_timeout(self, now):
+        with self.assertRaisesRegex(OperationUncertain, "operation not confirmed"):
+            self.container.wait({"id": "operation", "done": False})
+
+    @patch("release.request_json", side_effect=RequestError("connection lost"))
+    def test_deploy_transport_error_does_not_confirm_that_request_was_rejected(self, fetch):
+        with self.assertRaisesRegex(OperationUncertain, "operation may have been accepted"):
+            self.container.deploy({})
+
+    @patch("release.request_json", return_value={"id": "operation", "done": True, "response": {"id": "new"}})
+    def test_deploy_reads_revision_id_from_operation_response(self, fetch):
+        self.assertEqual(self.container.deploy({}), "new")
+
+
+class DockerTests(unittest.TestCase):
+    @patch("release.subprocess.run", return_value=Mock(stdout="npipe:////./pipe/dockerDesktopLinuxEngine\n"))
+    def test_docker_desktop_plugins_and_context_are_preserved_without_credentials(self, run):
+        with TemporaryDirectory() as source, TemporaryDirectory() as target:
+            Path(source, "config.json").write_text(
+                '{"credsStore":"desktop","cliPluginsExtraDirs":["extras"],"auths":{"other-registry":{}}}',
+                encoding="utf-8",
+            )
+            with patch.dict("os.environ", {"DOCKER_CONFIG": source, "DOCKER_CONTEXT": "desktop-linux"}):
+                env = docker_environment(target)
+            isolated = Path(target, "config.json").read_text(encoding="utf-8")
+            self.assertEqual(env["DOCKER_HOST"], "npipe:////./pipe/dockerDesktopLinuxEngine")
+            self.assertNotIn("DOCKER_CONTEXT", env)
+            self.assertEqual(env["DOCKER_CONFIG"], target)
+            self.assertIn("cli-plugins", isolated)
+            self.assertIn("extras", isolated)
+            self.assertNotIn("other-registry", isolated)
+            self.assertNotIn("credsStore", isolated)

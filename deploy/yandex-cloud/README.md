@@ -4,7 +4,7 @@
 
 ## 1. Подготовить облако
 
-Нужны облако с активным биллингом, учётная запись с правами на создание каталога, ресурсов и IAM-привязок в нём, [Yandex Cloud CLI](https://yandex.cloud/ru/docs/cli/quickstart) и [OpenTofu](https://opentofu.org/docs/intro/install/) 1.10+. Для первого запуска с GitHub нужен доступ на изменение Actions Variables в `PavelFroget/Pulse_News`. Команды ниже — PowerShell, из корня проекта на ветке с этим каталогом `deploy/`.
+Нужны облако с активным биллингом, учётная запись с правами на создание каталога, ресурсов и IAM-привязок в нём, [Yandex Cloud CLI](https://yandex.cloud/ru/docs/cli/quickstart) и [OpenTofu](https://opentofu.org/docs/intro/install/) 1.10+. Для первого запуска с GitHub нужен доступ на изменение Actions Variables в `PavelFroget/Pulse_News`. Команды ниже — PowerShell, из корня проекта на ветке с этим каталогом `deploy/`. Выполняйте их по шагам: после ошибки `plan` не запускайте `apply` со старым файлом плана.
 
 ```powershell
 yc init
@@ -13,8 +13,8 @@ $env:TF_VAR_cloud_id = '<ID выделенного облака>'
 $env:YC_TOKEN = (yc iam create-token).Trim()
 $infra = 'deploy/yandex-cloud/infra'
 tofu "-chdir=$infra" init
-tofu "-chdir=$infra" plan -out=staging.tfplan
-tofu "-chdir=$infra" apply staging.tfplan
+tofu "-chdir=$infra" plan -out=staging-base.tfplan
+tofu "-chdir=$infra" apply staging-base.tfplan
 ```
 
 Если реестр провайдеров недоступен, настройте официальное зеркало Yandex (до `init`). Сохраните вне репозитория файл, например `$HOME/pulsenews-tofu.rc`, и задайте `$env:TF_CLI_CONFIG_FILE = "$HOME/pulsenews-tofu.rc"`:
@@ -28,18 +28,20 @@ provider_installation {
 }
 ```
 
-Один раз создайте пустой Serverless Container. Если `yc ... get` уже находит его в этом каталоге, повторно `create` не нужен. Провайдер IaC требует образ при создании контейнера; поэтому OpenTofu управляет его доступом, а pipeline — ревизиями. После создания оставьте параметр `bind_staging_container` включённым:
+Один раз создайте пустой Serverless Container. Провайдер IaC требует образ при создании контейнера; поэтому OpenTofu управляет его доступом, а pipeline — ревизиями. После создания оставьте параметр `bind_staging_container` включённым:
 
 ```powershell
 $folder = (tofu "-chdir=$infra" output -raw staging_folder_id).Trim()
+# Если `yc serverless container get --name pulsenews-staging --folder-id $folder`
+# уже находит контейнер, пропустите create.
 yc serverless container create --name pulsenews-staging --folder-id $folder
-'bind_staging_container = true' | Set-Content -Encoding ascii "$infra/staging.auto.tfvars"
-tofu "-chdir=$infra" plan -out=staging.tfplan
-tofu "-chdir=$infra" apply staging.tfplan
+'bind_staging_container = true' | Set-Content -Encoding ascii "$infra/container.auto.tfvars"
+tofu "-chdir=$infra" plan -out=staging-bind.tfplan
+tofu "-chdir=$infra" apply staging-bind.tfplan
 $vars = tofu "-chdir=$infra" output -json github_variables | ConvertFrom-Json
 ```
 
-Проверяйте `plan` перед применением. Сохраните state и `staging.auto.tfvars` в защищённом месте, для совместной работы используйте отдельное хранилище state с блокировкой. `.tfstate`, `.tfplan` и `.tfvars` исключены из Git. Не начинайте заново с пустым state в уже созданном окружении. `environment = "PRODUCTION"` в ресурсе PostgreSQL — канал обновлений СУБД, а не подключение к production PulseNews.
+Проверяйте `plan` перед применением. Сохраните state и `container.auto.tfvars` в защищённом месте, для совместной работы используйте отдельное хранилище state с блокировкой. `.tfstate`, `.tfplan` и `.tfvars` исключены из Git. Не начинайте заново с пустым state в уже созданном окружении. `environment = "PRODUCTION"` в ресурсе PostgreSQL — канал обновлений СУБД, а не подключение к production PulseNews.
 
 ## 2. Подготовить БД и Lockbox
 
@@ -74,11 +76,13 @@ Remove-Variable pgPassword
 3. Проверьте результат на URL из вывода `tofu`. В ответе `/api/health` должны быть `status: ok`, `db: up`, а лента должна вернуть учебную новость:
 
 ```powershell
-$url = (tofu "-chdir=$infra" output -raw staging_url).Trim()
+$url = (tofu "-chdir=$infra" output -raw staging_url).Trim().TrimEnd('/')
 curl.exe -fsS "$url/api/health"
 curl.exe -fsS "$url/api/news?limit=1"
 yc serverless container revision list --container-id $vars.YC_CONTAINER_ID --folder-id $folder
 ```
+
+Swagger UI: откройте `$url/api/docs` в браузере.
 
 OIDC разрешён только для конкретного GitHub-репозитория и `refs/heads/master`. IaC уже содержит immutable subject с ID владельца и репозитория. Для другого репозитория или собственного формата OIDC задайте точный `github_oidc_subject` и `github_repository`; не расширяйте доверие на PR или все ветки. Не добавляйте `environment:` в job без пересмотра subject. Ограничьте запись в `master` и изменения workflow через branch rules.
 
@@ -89,7 +93,7 @@ OIDC разрешён только для конкретного GitHub-репо
 
 ### Первый тест до merge (опционально)
 
-Оператор с правами на эти ресурсы может запустить настоящую ревизию прямо из чистого checkout PR. Нужны Python, Docker с Buildx и собственный краткоживущий IAM-токен. Этот запуск не подтверждает GitHub OIDC; после merge всё равно запустите workflow на `master`.
+Оператор с правами на эти ресурсы может запустить настоящую ревизию прямо из чистого checkout PR. Нужны Python, локальный Docker Engine с Linux-контейнерами и Buildx (в том числе Docker Desktop), собственный краткоживущий IAM-токен. Не запускайте этот скрипт одновременно с выкладкой через Actions. Этот запуск не подтверждает GitHub OIDC; после merge всё равно запустите workflow на `master`.
 
 ```powershell
 $vars.PSObject.Properties | ForEach-Object {
@@ -104,12 +108,12 @@ Remove-Item Env:YC_IAM_TOKEN
 
 ## 4. Откат и проверка
 
-После выкладки CD проверяет `/api/health`, ленту и активную ревизию. Если проверка не проходит, CD реактивирует предыдущую ревизию, проверяет её и всё равно помечает run ошибкой. Первый релиз откатить не на что. При таймауте операции облака проверьте её по ID и подтвердите активную ревизию: операция может завершиться уже после таймаута клиента.
+После выкладки CD проверяет `/api/health`, ленту и активную ревизию. Если проверка не проходит, CD реактивирует предыдущую ревизию, проверяет её и всё равно помечает run ошибкой. Первый релиз откатить не на что. Если результат операции облака неизвестен, CD не запускает конкурирующий откат: проверьте операцию по ID в Yandex Cloud и активную ревизию перед повтором или ручным откатом.
 
 Для ручного отката запустите тот же workflow на `master`, выберите `rollback` и укажите ID предыдущей рабочей ревизии контейнера. Как альтернатива для оператора:
 
 ```powershell
-yc serverless container rollback --id $vars.YC_CONTAINER_ID --revision-id '<рабочая ревизия>'
+yc serverless container rollback --id $vars.YC_CONTAINER_ID --folder-id $folder --revision-id '<рабочая ревизия>'
 curl.exe -fsS "$url/api/health"
 curl.exe -fsS "$url/api/news?limit=1"
 ```
@@ -122,4 +126,4 @@ curl.exe -fsS "$url/api/news?limit=1"
 
 - [Рассчитайте стоимость до `apply`](https://yandex.cloud/ru/prices). Одноузловой PostgreSQL оплачивается, пока существует запущенный кластер, даже если у контейнера нет трафика. Также учитывайте образы, Lockbox, логи и вызовы. Для API задан лимит двух инстансов на зону и нет постоянно прогретых инстансов.
 - Логи и состояние проверяйте в консоли Yandex Cloud в каталоге стенда. При 503 проверьте сетевую привязку ревизии, TLS/владельца БД, статусы Lockbox-версии и IAM. Не переносите полные payload или токены в лог PR.
-- После приёмки проведите отдельное отключение фактических ресурсов Cloud.ru по согласованному инвентарю. Отключение старого GitHub workflow не выключает ВМ и не останавливает биллинг Cloud.ru.
+- После приёмки проверьте, остались ли в Cloud.ru ВМ, диски, IP и образы, относящиеся только к старому стенду. Если есть нужные данные, сохраните их, затем снимите эти ресурсы с эксплуатации и отзовите только выделенные ключи. Отключение старого GitHub workflow не останавливает биллинг Cloud.ru.

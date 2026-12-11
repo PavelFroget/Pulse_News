@@ -5,6 +5,7 @@ from time import monotonic
 from typing import Annotated, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.routing import APIRoute
 from sqlalchemy import desc, or_
 from sqlalchemy.orm import Session
 
@@ -19,6 +20,38 @@ router = APIRouter(prefix="/news", tags=["Новости и лента"])
 
 FRONTEND_URL = "http://localhost:5173"
 DEFAULT_FEED = NewsFeedQuery()
+
+
+def _read_default_feed(request: Request, ttl: int) -> bytes | None:
+    cached = getattr(request.app.state, "default_feed", None)
+    if cached and monotonic() - cached[0] < ttl:
+        return cached[1]
+    return None
+
+
+def _cache_hit(body: bytes) -> Response:
+    return Response(body, media_type="application/json", headers={"X-Feed-Cache": "HIT"})
+
+
+class DefaultFeedCacheRoute(APIRoute):
+    def get_route_handler(self):
+        handle = super().get_route_handler()
+
+        async def cached_feed(request: Request) -> Response:
+            ttl = settings.FEED_CACHE_TTL_SECONDS
+            # Only this public, parameter-free request can skip the sync dependencies.
+            if (ttl > 0 and not request.scope["query_string"] and "authorization" not in request.headers
+                    and not getattr(request.app.state, "initializing", False)):
+                if (body := _read_default_feed(request, ttl)) is not None:
+                    return _cache_hit(body)
+
+            response = await handle(request)
+            # Save the actual serialized response after validation, not a mutable model.
+            if response.status_code == 200 and response.headers.get("X-Feed-Cache") == "MISS":
+                request.app.state.default_feed = (monotonic(), response.body)
+            return response
+
+        return cached_feed
 
 
 def _serialize(item: News, bookmarked_ids: set[int] | None = None) -> NewsOut:
@@ -52,7 +85,6 @@ def _diversify(items: List[News], max_in_row: int = 2) -> List[News]:
     return result
 
 
-@router.get("", response_model=NewsFeedResponse)
 def get_news_feed(
     filters: Annotated[NewsFeedQuery, Query()],
     request: Request,
@@ -61,12 +93,9 @@ def get_news_feed(
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
     ttl = settings.FEED_CACHE_TTL_SECONDS
-    cacheable = ttl > 0 and current_user is None and not request.headers.get("authorization") and filters == DEFAULT_FEED
-    if cacheable:
-        cached = getattr(request.app.state, "default_feed", None)
-        if cached and monotonic() - cached[0] < ttl:
-            response.headers["X-Feed-Cache"] = "HIT"
-            return cached[1]
+    cacheable = ttl > 0 and current_user is None and "authorization" not in request.headers and filters == DEFAULT_FEED
+    if cacheable and (body := _read_default_feed(request, ttl)) is not None:
+        return _cache_hit(body)
 
     page = filters.cursor or filters.page
     limit = filters.limit
@@ -130,9 +159,12 @@ def get_news_feed(
         next_cursor=page + 1 if page < total_pages else None,
     )
     if cacheable:
-        request.app.state.default_feed = (monotonic(), feed)
         response.headers["X-Feed-Cache"] = "MISS"
     return feed
+
+
+router.add_api_route("", get_news_feed, methods=["GET"], response_model=NewsFeedResponse,
+                     route_class_override=DefaultFeedCacheRoute)
 
 
 @router.get("/{news_id}", response_model=NewsOut)

@@ -25,6 +25,16 @@ class ReleaseError(Exception):
     pass
 
 
+class RequestError(ReleaseError):
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
+
+
+class OperationUncertain(ReleaseError):
+    """The provider may still apply a revision change; do not claim a rollback."""
+
+
 def request_json(url, *, token=None, payload=None, form=None):
     headers = {"Accept": "application/json"}
     if token is not None:
@@ -45,9 +55,9 @@ def request_json(url, *, token=None, payload=None, form=None):
             return data
     except HTTPError as error:
         # Never print provider response bodies or request payloads to the Actions log.
-        raise ReleaseError(f"HTTP {error.code} from {path}") from None
+        raise RequestError(f"HTTP {error.code} from {path}", error.code) from None
     except (ValueError, URLError, TimeoutError, OSError):
-        raise ReleaseError(f"Invalid response or transport error from {path}") from None
+        raise RequestError(f"Invalid response or transport error from {path}") from None
 
 
 def resource_id(name):
@@ -104,25 +114,42 @@ class Container:
     def active(self):
         return next((rev["id"] for rev in self.revisions() if rev["status"] == "ACTIVE"), None)
 
+    def change(self, url, payload):
+        try:
+            operation = request_json(url, token=self.token, payload=payload)
+        except RequestError as error:
+            if error.status is not None and 400 <= error.status < 500 and error.status != 408:
+                raise
+            raise OperationUncertain(
+                f"{error}; the operation may have been accepted. Check staging operations before retrying"
+            ) from None
+        return self.wait(operation)
+
     def wait(self, operation):
+        operation_id = operation.get("id")
+        if not operation_id:
+            raise OperationUncertain("Provider returned no operation ID; check staging operations before retrying")
         deadline = monotonic() + 240
         while not operation.get("done"):
             if monotonic() >= deadline:
-                raise ReleaseError(f"Cloud operation {operation['id']} timed out; check its status in Yandex Cloud")
+                raise OperationUncertain(f"Cloud operation {operation_id} not confirmed; check its status before retrying")
             sleep(3)
-            operation = request_json(f"{OPERATIONS}/{operation['id']}", token=self.token)
+            try:
+                operation = request_json(f"{OPERATIONS}/{operation_id}", token=self.token)
+            except RequestError as error:
+                if error.status is not None and 400 <= error.status < 500 and error.status not in {408, 429}:
+                    raise OperationUncertain(f"Cannot query cloud operation {operation_id}: {error}") from None
         if operation.get("error"):
-            raise ReleaseError(f"Cloud operation {operation['id']} failed (code {operation['error'].get('code')})")
+            raise ReleaseError(f"Cloud operation {operation_id} failed (code {operation['error'].get('code')})")
         return operation.get("response", {})
 
     def activate(self, revision):
-        self.wait(request_json(f"{self.url}:rollback", token=self.token, payload={"revisionId": revision}))
+        self.change(f"{self.url}:rollback", {"revisionId": revision})
 
     def deploy(self, payload):
-        operation = request_json(f"{CONTAINERS}/revisions:deploy", token=self.token, payload=payload)
-        revision = self.wait(operation).get("id") or self.active()
+        revision = self.change(f"{CONTAINERS}/revisions:deploy", payload).get("id")
         if not revision:
-            raise ReleaseError("Cloud did not report a deployed revision")
+            raise ReleaseError("Cloud did not report the ID of the deployed revision")
         return revision
 
     def verify(self, revision):
@@ -169,10 +196,36 @@ def revision_spec(container_id):
     }
 
 
+def docker_environment(directory):
+    source = Path(os.environ.get("DOCKER_CONFIG") or Path.home() / ".docker").resolve()
+    try:
+        config = json.loads((source / "config.json").read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        config = {}
+    except (OSError, ValueError):
+        raise ReleaseError("Cannot read Docker client configuration") from None
+    plugins = config.get("cliPluginsExtraDirs", []) if isinstance(config, dict) else None
+    if not isinstance(plugins, list) or any(not isinstance(path, str) for path in plugins):
+        raise ReleaseError("Invalid Docker client plugin configuration")
+    # Preserve Buildx discovery (Docker Desktop uses the user's plugin directory), not login data.
+    # An empty auth entry prevents Docker from selecting a system-wide credential store by default.
+    isolated = {"cliPluginsExtraDirs": [str(source / "cli-plugins"), *plugins], "auths": {"cr.yandex": {}}}
+    (Path(directory) / "config.json").write_text(json.dumps(isolated), encoding="utf-8")
+
+    host = subprocess.run(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
+                          check=True, capture_output=True, text=True).stdout.strip()
+    if not host.startswith(("unix://", "npipe:////./pipe/")):
+        raise ReleaseError("Use a local Docker Engine context (Linux containers) for the release")
+    env = dict(os.environ, DOCKER_CONFIG=str(directory), DOCKER_HOST=host)
+    for name in ("DOCKER_CONTEXT", "BUILDX_CONFIG", "BUILDX_BUILDER"):
+        env.pop(name, None)
+    return env
+
+
 def publish(token, image, commit):
     tag = f"{image}:{commit}"
     with TemporaryDirectory(prefix="pulsenews-docker-") as directory:
-        env = dict(os.environ, DOCKER_CONFIG=directory)
+        env = docker_environment(directory)
         subprocess.run(["docker", "login", "cr.yandex", "--username", "iam", "--password-stdin"],
                        input=token + "\n", text=True, check=True, env=env)
         previous = subprocess.run(
@@ -196,6 +249,9 @@ def switch(container, previous, change):
     try:
         revision = change()
         container.verify(revision)
+    except OperationUncertain:
+        # Returning to the old revision while this operation is in flight would race it.
+        raise
     except ReleaseError as failure:
         if not previous:
             raise ReleaseError(f"{failure}; no previous revision to restore") from None
