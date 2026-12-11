@@ -8,7 +8,7 @@ function paymentErrorMessage(error, simulate) {
   if (simulate === 'declined' || error?.status === 402) {
     return 'Имитатор отклонил тестовый платёж. Выберите успешную оплату для повторной попытки.'
   }
-  if (simulate === 'timeout' || [408, 504].includes(error?.status) || ['TypeError', 'AbortError', 'TimeoutError'].includes(error?.name)) {
+  if ([408, 504].includes(error?.status) || ['TypeError', 'AbortError', 'TimeoutError'].includes(error?.name)) {
     return 'Платёжный сервис не ответил вовремя. Подтверждение не получено. Проверьте статус подписки перед повторной попыткой.'
   }
   if (error?.status === 401) return 'Сессия истекла. Войдите в аккаунт и повторите оплату.'
@@ -125,11 +125,10 @@ export default function PaymentModal({
     const version = requestVersionRef.current
 
     try {
-      if (simulation === 'timeout') throw new Error('Тестовый тайм-аут. Измените сценарий и повторите попытку.')
       checkoutKey.current ??= crypto.randomUUID()
       const subscription = await createSubscription({
         planId: plan.id,
-        paymentMethodToken: simulation === 'declined' ? 'pm_declined' : 'pm_demo',
+        paymentMethodToken: { declined: 'pm_declined', timeout: 'pm_timeout' }[simulation] || 'pm_demo',
         idempotencyKey: checkoutKey.current,
       })
       if (version === requestVersionRef.current) onSuccessRef.current?.(subscription)

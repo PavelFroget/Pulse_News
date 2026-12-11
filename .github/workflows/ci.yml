@@ -84,6 +84,9 @@ jobs:
         working-directory: qa/e2e
       - run: npx playwright test --config admin.config.js
         working-directory: qa/e2e
+      - name: Проверка оплаты и Premium-доступа
+        run: npx playwright test --config "../backend/[Testing] Оформление подписки и оплата/subscription.config.js"
+        working-directory: qa/e2e
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

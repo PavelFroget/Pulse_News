@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 class SubscriptionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     plan_id: str = Field(min_length=1, max_length=32)
-    payment_method_token: Literal["pm_demo", "pm_declined", "pm_pending"] = Field(repr=False)
+    payment_method_token: Literal["pm_demo", "pm_declined", "pm_pending", "pm_timeout"] = Field(repr=False)
 
 
 class PlanResponse(BaseModel):

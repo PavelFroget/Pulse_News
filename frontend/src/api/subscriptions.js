@@ -169,17 +169,16 @@ export async function createSubscription({ planId, paymentMethodToken, idempoten
     headers: { 'Idempotency-Key': idempotencyKey },
     body: { plan_id: planId, payment_method_token: paymentMethodToken },
   })
+  if (response.status === 'pending') {
+    throw new ApiError('Платёж ожидает подтверждения. Проверьте статус перед повторной оплатой.', 202, response)
+  }
   return normalizeSubscription(response, user)
 }
 
 export async function fetchMySubscription(user = getStoredUser()) {
   if (!user || !getAccessToken()) return null
-  try {
-    return normalizeSubscription(await request('/subscriptions/me'), user)
-  } catch (error) {
-    if (error.status === 404) return null
-    throw error
-  }
+  const subscription = await request('/subscriptions/me?allow_missing=true')
+  return subscription === null ? null : normalizeSubscription(subscription, user)
 }
 
 export async function cancelSubscription() {

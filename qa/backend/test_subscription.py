@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 
+from backend.app.security import create_access_token, decode_token
 from backend.app.config import settings
 from backend.db.database import SessionLocal
 from backend.db.models import Payment, PaymentEvent, Subscription
@@ -26,12 +27,12 @@ def buy(client, buyer, key="checkout", plan="monthly", token="pm_demo"):
                        json={"plan_id": plan, "payment_method_token": token})
 
 
-def notify(client, monkeypatch, payment, kind, event_id):
+def notify(client, monkeypatch, payment, kind, event_id, *, amount=None, signed=True):
     monkeypatch.setattr(settings, "PAYMENT_WEBHOOK_SECRET", "test-webhook-secret")
     body = json.dumps({"status": kind, "event_id": event_id, "payment_id": payment.id,
-                       "amount": payment.amount, "currency": "RUB"}).encode()
+                       "amount": payment.amount if amount is None else amount, "currency": "RUB"}).encode()
     signature = hmac.new(b"test-webhook-secret", body, hashlib.sha256).hexdigest()
-    return client.post("/api/subscriptions/webhook", content=body, headers={"X-Payment-Signature": signature})
+    return client.post("/api/subscriptions/webhook", content=body, headers={"X-Payment-Signature": signature if signed else "invalid"})
 
 
 def test_checkout_cancel_access(client, buyer, user_headers):
@@ -39,6 +40,8 @@ def test_checkout_cancel_access(client, buyer, user_headers):
     assert [p["id"] for p in plans] == ["monthly", "annual"]
     assert all(p["features"] and p["price"] > 0 for p in plans)
     assert client.get("/api/subscriptions/me", headers=buyer).status_code == 404
+    optional = client.get("/api/subscriptions/me?allow_missing=true", headers=buyer)
+    assert optional.status_code == 200 and optional.json() is None
     first = buy(client, buyer)
     assert first.status_code == 201, first.text
     sub = first.json()
@@ -121,3 +124,52 @@ def test_migration_on_existing_database():
         upgrade(conn)
         assert set(inspect(conn).get_table_names()) == {"users", "plans", "subscriptions", "payments", "payment_events"}
         assert conn.exec_driver_sql("SELECT id FROM users").scalar_one() == 1
+
+def test_confirmation_is_required_and_period_is_granted_once(client, buyer, monkeypatch):
+    result = buy(client, buyer, token="pm_pending", plan="annual")
+    assert result.status_code == 202
+    with SessionLocal() as db:
+        payment = db.get(Payment, result.json()["payment_id"])
+    event = str(uuid4())
+    assert notify(client, monkeypatch, payment, "succeeded", event, signed=False).status_code == 401
+    assert notify(client, monkeypatch, payment, "succeeded", event, amount=1).status_code == 409
+    assert client.get("/api/bookmarks/export", headers=buyer).status_code == 403
+    assert notify(client, monkeypatch, payment, "succeeded", event).status_code == 200
+    snapshot = client.get("/api/subscriptions/me", headers=buyer).json()
+    for event_id in (event, str(uuid4())):
+        assert notify(client, monkeypatch, payment, "succeeded", event_id).status_code == 200
+        assert client.get("/api/subscriptions/me", headers=buyer).json() == snapshot
+    assert client.get("/api/bookmarks/export", headers=buyer).status_code == 200
+    with SessionLocal() as db:
+        assert db.query(Payment).filter_by(subscription_id=snapshot["subscription_id"]).count() == 1
+
+
+def test_expired_checkout_does_not_record_payment(client, buyer):
+    claims = decode_token(buyer["Authorization"].split()[1])
+    expired = create_access_token(claims, timedelta(seconds=-10))
+    assert buy(client, {"Authorization": "Bearer " + expired}).status_code == 401
+    assert buy(client, buyer, token="invalid").status_code == 422
+    assert buy(client, buyer, token="pm_timeout").status_code == 504
+    with SessionLocal() as db:
+        assert db.query(Payment).filter_by(user_id=int(claims["sub"])).count() == 0
+    assert client.get("/api/bookmarks/export", headers=buyer).status_code == 403
+    assert buy(client, buyer).status_code == 201
+
+def test_parallel_checkout_records_one_payment(client, buyer):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    gate = Barrier(2)
+
+    def submit():
+        gate.wait(timeout=10)
+        response = buy(client, buyer)
+        assert response.status_code == 201
+        return response.json()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = [pool.submit(submit) for _ in range(2)]
+        first, second = [result.result() for result in results]
+    assert first == second
+    with SessionLocal() as db:
+        assert db.query(Payment).filter_by(subscription_id=first["subscription_id"]).count() == 1
