@@ -8,11 +8,38 @@ venv/
 .coverage
 htmlcov/
 
-# Local database & env
-backend/news_aggregator.db
-backend/*.db
-backend/.env
+# Local database & credentials (keep templates)
+*.db
+*.db-*
+*.sqlite*
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+*.session
+*.session-*
+*service-account*.json
+*credentials*.json
+yc-key.json
+
+# Terraform/OpenTofu state, plans and local configuration
+.terraform/
+*.tfstate*
+*.tfplan
+*.tfvars
+*.tfvars.json
+.terraformrc
+.tofurc
+crash.log
+
+# Local audit and benchmark outputs
+gitleaks-report*.json
+load-results*.json
 
 # Frontend
 frontend/node_modules/

@@ -1,4 +1,5 @@
 import { defineConfig } from '../../e2e/node_modules/@playwright/test/index.mjs'
+import { randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,7 +13,7 @@ export default defineConfig({
   webServer: [
     { command: 'python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000', cwd: root,
       url: 'http://127.0.0.1:8000/api/tags', timeout: 120000,
-      env: { DATABASE_URL: `sqlite:///${database}`, SEED_ON_START: 'true', ENABLE_SCHEDULER: 'false', DEMO_MODE: 'true', SECRET_KEY: 'premium-e2e-tests-at-least-32-characters' } },
+      env: { DATABASE_URL: `sqlite:///${database}`, SEED_ON_START: 'true', ENABLE_SCHEDULER: 'false', DEMO_MODE: 'true', SECRET_KEY: randomBytes(32).toString('hex') } },
     { command: 'npm run dev -- --host 127.0.0.1', cwd: join(root, 'frontend'), url: 'http://127.0.0.1:5173', timeout: 120000 },
   ],
 })
