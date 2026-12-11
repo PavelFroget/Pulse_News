@@ -1,8 +1,38 @@
 import re
 from datetime import datetime
-from typing import Annotated, Any, List, Optional
+from typing import Annotated, Any, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class SubscriptionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    plan_id: str = Field(min_length=1, max_length=32)
+    payment_method_token: Literal["pm_demo", "pm_declined", "pm_pending"] = Field(repr=False)
+
+
+class PlanResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    name: str
+    price: int = Field(gt=0)
+    currency: str
+    period: str
+    features: list[str]
+
+
+class SubscriptionResponse(BaseModel):
+    subscription_id: str
+    plan: PlanResponse
+    status: str
+    started_at: Optional[datetime]
+    expires_at: Optional[datetime]
+    auto_renew: bool
+
+
+
+class SubscriptionCheckoutResponse(SubscriptionResponse):
+    payment_id: str
 
 
 DatabaseId = Annotated[int, Field(gt=0, le=2**63 - 1)]
@@ -284,6 +314,23 @@ class NewsCreate(NewsBase):
     tag_ids: List[DatabaseId] = Field(default_factory=list)
 
 
+class TelegramEntity(BaseModel):
+    type: str
+    offset: int
+    length: int
+    url: Optional[str] = None
+
+
+class TelegramMedia(BaseModel):
+    type: str
+    url: Optional[str] = None
+
+
+class TelegramMetadata(BaseModel):
+    entities: List[TelegramEntity] = Field(default_factory=list)
+    media: List[TelegramMedia] = Field(default_factory=list)
+
+
 class NewsOut(ORMModel):
     id: int
     title: str
@@ -300,6 +347,8 @@ class NewsOut(ORMModel):
     cluster_id: Optional[int] = None
     canonical_news_id: Optional[int] = None
     content_status: str = "active"
+    deleted: bool = False
+    telegram_metadata: Optional[TelegramMetadata] = None
     source: Optional[SourceOut] = None
     category: Optional[CategoryOut] = None
     region: Optional[RegionOut] = None

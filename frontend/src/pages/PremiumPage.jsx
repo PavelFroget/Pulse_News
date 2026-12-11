@@ -10,6 +10,7 @@ import {
   BILLING_PERIODS,
   LOCAL_PLANS,
   fetchMySubscription,
+  cancelSubscription,
   fetchPlans,
   formatMoney,
   formatPrice,
@@ -39,7 +40,7 @@ const FAQ_ITEMS = [
     id: 'cancel',
     question: 'Можно ли отменить подписку?',
     answer:
-      'В демо-версии нет автопродления и повторных списаний. Подписка действует один выбранный период. Вопросы отмены и возврата можно отправить на support@pulsenews.local.',
+      'Отключите автопродление на странице подписки. Премиум сохранится до конца оплаченного периода. Вопросы отмены и возврата можно отправить на support@pulsenews.local.',
   },
   {
     id: 'refund',
@@ -51,19 +52,19 @@ const FAQ_ITEMS = [
     id: 'charge',
     question: 'Когда списываются деньги?',
     answer:
-      'В учебной версии деньги не списываются. Для демонстрации месячный тариф стоит 250 ₽, годовой — 2 400 ₽ одним платежом. Месячный эквивалент годового тарифа — 200 ₽, но к оплате показывается полная стоимость года.',
+      'Первый тестовый платёж подтверждает оформление. Следующий тестовый платёж запланирован после окончания оплаченного периода, если включено автопродление.',
   },
   {
     id: 'secure',
     question: 'Безопасно ли платить?',
     answer:
-      'Это демонстрация, а не подключённый платёжный шлюз. Не вводите настоящую карту: используйте тестовую 4242 4242 4242 4242. Номер и CVC не сохраняются и не отправляются на сервер. Реальная оплата требует отдельной серверной интеграции.',
+      'Для оформления достаточно выбрать результат тестового платежа. Данные карты не запрашиваются.',
   },
   {
     id: 'after',
     question: 'Что будет после окончания подписки?',
     answer:
-      'После окончания демо-подписки страница покажет статус «Истекла» и предложит тарифы снова. Закладки и настройки сохранятся; серверная роль пользователя демо-покупкой не меняется.',
+      'После окончания подписки страница покажет статус «Истекла» и предложит тарифы снова. Закладки и настройки сохранятся; доступ к экспорту завершится.',
   },
 ]
 
@@ -144,8 +145,7 @@ function LegalBlock() {
               после подтверждения оплаты и действует выбранный период.
             </p>
             <p>
-              Стоимость и состав тарифа указаны на этой странице до подтверждения. В учебной версии
-              нет автопродления, реальных списаний и отправки чеков.
+              Стоимость и состав тарифа указаны на этой странице до подтверждения. Автопродление можно отключить на странице подписки.
             </p>
           </article>
 
@@ -167,8 +167,7 @@ function LegalBlock() {
 
         <p className="premium-legal-note">
           <Lock className="mr-1.5 inline h-3.5 w-3.5" aria-hidden="true" />
-          Демонстрационный проект: реальные денежные средства не списываются. Платёжные данные не передаются
-          и не сохраняются.
+          Здесь используется локальный имитатор платежей. Все суммы в рублях, списаний с карты нет.
         </p>
       </div>
     </section>
@@ -275,7 +274,19 @@ function Extras({ plans = LOCAL_PLANS }) {
   )
 }
 
-function ActiveSubscription({ subscription, plans }) {
+function ActiveSubscription({ subscription, plans, onCancel }) {
+  const [cancelError, setCancelError] = useState('')
+  const [canceling, setCanceling] = useState(false)
+  async function cancel() {
+    setCanceling(true)
+    try {
+      onCancel(await cancelSubscription())
+    } catch (err) {
+      setCancelError(err.message)
+    } finally {
+      setCanceling(false)
+    }
+  }
   const plan = getPlan(subscription.plan_id)
   const left = daysLeft(subscription.expires_at)
   const statusLabel = subscription.status === 'expired' ? 'Истекла' : 'Активна'
@@ -303,7 +314,7 @@ function ActiveSubscription({ subscription, plans }) {
         <div className="premium-active__grid">
           <article className="premium-active-card">
             <div className="premium-active-card__top">
-              <span className="tech-acid">{subscription.source === 'role' ? 'role://premium' : 'plan://current'}</span>
+              <span className="tech-acid">plan://current</span>
               <span className="badge-brand">Premium</span>
             </div>
             <h2 className="font-display font-bold uppercase tracking-tight">{subscription.plan_name || plan.name}</h2>
@@ -333,7 +344,7 @@ function ActiveSubscription({ subscription, plans }) {
               </div>
               <div>
                 <dt>Автопродление</dt>
-                <dd>{subscription.source === 'role' ? 'Нет данных' : subscription.auto_renew ? 'Включено' : 'Выключено'}</dd>
+                <dd>{subscription.auto_renew ? 'Включено' : 'Выключено'}</dd>
               </div>
             </dl>
 
@@ -349,7 +360,11 @@ function ActiveSubscription({ subscription, plans }) {
               </div>
             )}
 
+            {cancelError && <p role="alert">{cancelError}</p>}
             <div className="premium-active-card__actions">
+              {subscription.auto_renew && <button type="button" className="btn btn-secondary" disabled={canceling} onClick={cancel}>
+                Отключить автопродление
+              </button>}
               <Link to="/profile" className="btn btn-primary">
                 Перейти в личный кабинет <span aria-hidden="true">→</span>
               </Link>
@@ -358,21 +373,11 @@ function ActiveSubscription({ subscription, plans }) {
               </Link>
             </div>
 
-            {subscription.source === 'role' && (
-              <p className="premium-demo-note premium-demo-note--muted">
-                Демо-аккаунт Premium: активная подписка определена по роли пользователя.
-              </p>
-            )}
-            {subscription.source === 'local' && (
-              <p className="premium-demo-note">
-                Демо-подписка сохранена только в этом браузере. Серверная роль и права доступа не изменяются.
-              </p>
-            )}
           </article>
 
           <aside className="premium-active-features" aria-labelledby="active-features-title">
             <p className="tech-acid">benefits://included</p>
-            <h2 id="active-features-title" className="font-display font-bold uppercase tracking-tight">{subscription.source === 'local' ? 'Возможности тарифа' : 'Что уже доступно'}</h2>
+            <h2 id="active-features-title" className="font-display font-bold uppercase tracking-tight">Возможности тарифа</h2>
             <ul>
               {(subscription.features || plan.features).map((feature) => (
                 <li key={feature}>
@@ -464,7 +469,7 @@ export default function PremiumPage() {
   )
 
   const isCurrentUser = Boolean(user && String(subscription?.user_id) === String(user.id))
-  const isActive = isCurrentUser && subscription?.status === 'active'
+  const isActive = isCurrentUser && ['active', 'canceled'].includes(subscription?.status)
   const catalogError = plans.find((plan) => plan.catalog_error)?.catalog_error
   const savings = getAnnualSavings(plans)
   const resumeCheckout = searchParams.get('checkout') === '1'
@@ -594,9 +599,7 @@ export default function PremiumPage() {
           <p className="tech-acid">payment://success</p>
           <h1 ref={successTitleRef} tabIndex={-1} className="font-display font-bold uppercase tracking-tight">Оплата прошла успешно</h1>
           <p className="premium-success__lead">
-            {subscription.source === 'local'
-              ? 'Демо-подписка Premium активирована в этом браузере. Реальные списания не производились.'
-              : 'Подписка Premium активирована. Подтверждение получено от сервиса подписок.'}
+            Подписка Premium активирована. Подтверждение получено от сервиса подписок.
           </p>
 
           <dl className="premium-success__details">
@@ -628,7 +631,7 @@ export default function PremiumPage() {
           </div>
 
           <p className="premium-demo-note premium-demo-note--muted">
-            Учебная версия не отправляет чеки и письма. Демо-покупка не меняет серверную роль пользователя.
+            Проверить дату следующего продления можно на странице подписки.
           </p>
         </section>
       </div>
@@ -636,7 +639,7 @@ export default function PremiumPage() {
   }
 
   if (isActive) {
-    return <ActiveSubscription subscription={subscription} plans={plans} />
+    return <ActiveSubscription subscription={subscription} plans={plans} onCancel={setSubscription} />
   }
 
   const heroPlan = selectedPlanId === 'free' ? getPlan('monthly', plans) : selectedPlan
@@ -758,7 +761,7 @@ export default function PremiumPage() {
 
           <p className="premium-secure-note">
             <Lock className="h-4 w-4" aria-hidden="true" />
-            Демо-оплата без реальных списаний. Правила возврата доступны ниже, в правовой информации.
+            Оплата включает автоматическое продление на выбранный период. Его можно отключить в любой момент.
           </p>
         </div>
       </section>

@@ -8,7 +8,7 @@ from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from backend.app.schemas import DatabaseId, BookmarkCreate, BookmarkOut, NewsOut
-from backend.app.security import ensure_owner, get_self_user
+from backend.app.security import ensure_owner, get_self_user, require_premium
 from backend.db.database import get_db
 from backend.db.models import Bookmark, News, User
 
@@ -19,7 +19,8 @@ router = APIRouter(prefix="/bookmarks", tags=["Закладки"])
 def list_bookmarks(current_user: User = Depends(get_self_user), db: Session = Depends(get_db)):
     rows = (
         db.query(Bookmark)
-        .filter(Bookmark.user_id == current_user.id)
+        .join(Bookmark.news)
+        .filter(Bookmark.user_id == current_user.id, News.content_status != "deleted")
         .order_by(desc(Bookmark.created_at))
         .all()
     )
@@ -41,7 +42,7 @@ def add_bookmark(
 ):
     ensure_owner(payload.user_id, current_user)
     news = db.query(News).filter(News.id == payload.news_id).first()
-    if not news:
+    if not news or news.deleted:
         raise HTTPException(status_code=404, detail="Новость не найдена")
     existing = (
         db.query(Bookmark)
@@ -83,16 +84,13 @@ def remove_bookmark(
 @router.get("/export")
 def export_bookmarks(
     format: str = "json",
-    current_user: User = Depends(get_self_user),
+    current_user: User = Depends(require_premium),
     db: Session = Depends(get_db),
 ):
-    role = current_user.role.name if current_user.role else "user"
-    if role not in {"premium", "admin"}:
-        raise HTTPException(status_code=403, detail="Экспорт доступен на тарифах Premium и Admin")
-
     rows = (
         db.query(Bookmark)
-        .filter(Bookmark.user_id == current_user.id)
+        .join(Bookmark.news)
+        .filter(Bookmark.user_id == current_user.id, News.content_status != "deleted")
         .order_by(desc(Bookmark.created_at))
         .limit(1000)
         .all()

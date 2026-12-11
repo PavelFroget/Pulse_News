@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
+from backend.app.schemas import TelegramMetadata
 from backend.app.security import get_current_user_optional
 from backend.db.database import get_db
 from backend.db.models import News, Source, User
@@ -15,7 +16,7 @@ router = APIRouter(prefix="/parser", tags=["Парсер новостей"])
 
 
 def _verify_parser_access(current_user: Optional[User] = Depends(get_current_user_optional)) -> Optional[User]:
-    if settings.DEMO_MODE:
+    if settings.DEMO_MODE and not settings.TELEGRAM_SESSION:
         return current_user
     if not current_user:
         raise HTTPException(
@@ -81,9 +82,10 @@ class ParsedNewsPreview(BaseModel):
     tags: List[str]
     clickbait_score: float
     is_explicit: bool
-    status: str  # preview | inserted | duplicate
+    status: str  # preview | inserted | duplicate | updated
     saved_news_id: Optional[int] = None
     is_duplicate: bool = False
+    telegram_metadata: Optional[TelegramMetadata] = None
 
 
 class ParserTestOut(BaseModel):
@@ -105,6 +107,7 @@ class RunResultItem(BaseModel):
     fetched: Optional[int] = 0
     created: Optional[int] = 0
     duplicates: Optional[int] = 0
+    deleted: int = 0
     skipped: Optional[bool] = False
     reason: Optional[str] = None
     error: Optional[str] = None
@@ -115,6 +118,7 @@ class RunSummaryOut(BaseModel):
     sources_skipped_telegram: int = 0
     created: int
     duplicates: int = 0
+    deleted: int = 0
     results: List[Dict[str, Any]]
 
 
