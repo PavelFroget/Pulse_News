@@ -245,9 +245,10 @@ def deploy_revision(payload, token):
         args += ["--secret", ",".join((
             f'id={secret["id"]}', f'version-id={secret["versionId"]}',
             f'key={secret["key"]}', f'environment-variable={secret["environmentVariable"]}'))]
+    environment = dict(os.environ, YC_IAM_TOKEN=token)
+    environment.pop("YC_TOKEN", None)
     try:
-        result = subprocess.run(args, text=True, capture_output=True, timeout=240,
-                                env=dict(os.environ, YC_TOKEN=token))
+        result = subprocess.run(args, text=True, capture_output=True, timeout=240, env=environment)
     except FileNotFoundError:
         raise ReleaseError("Install the Yandex Cloud CLI (yc) to deploy a revision with Lockbox secrets") from None
     except (OSError, subprocess.TimeoutExpired) as error:

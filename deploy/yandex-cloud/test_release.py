@@ -136,7 +136,7 @@ class DeployCliTests(unittest.TestCase):
         self.assertIn("id=secret,version-id=version,key=DATABASE_URL,environment-variable=DATABASE_URL", args)
         self.assertIn("DEMO_MODE=false", args)
         self.assertIn("CORS_ORIGINS=", args)
-        self.assertEqual(run.call_args.kwargs["env"]["YC_TOKEN"], "token")
+        self.assertEqual(run.call_args.kwargs["env"]["YC_IAM_TOKEN"], "token")
 
     @patch("release.subprocess.run")
     def test_cli_failure_is_reported(self, run):
@@ -152,6 +152,14 @@ class DeployCliTests(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseError, "^Yandex Cloud CLI could not deploy the revision: "
                                                  "Image not found: cr.yandex/x$"):
             deploy_revision(self.payload, "token")
+
+    @patch("release.subprocess.run")
+    def test_cli_does_not_forward_a_stale_token_variable(self, run):
+        run.return_value = Mock(returncode=0, stdout='{"id": "revision"}', stderr="")
+        with patch.dict("os.environ", {"YC_TOKEN": "stale"}):
+            deploy_revision(self.payload, "token")
+        self.assertEqual(run.call_args.kwargs["env"]["YC_IAM_TOKEN"], "token")
+        self.assertNotIn("YC_TOKEN", run.call_args.kwargs["env"])
 
     @patch("release.subprocess.run", side_effect=FileNotFoundError())
     def test_missing_cli_has_an_actionable_error(self, run):
