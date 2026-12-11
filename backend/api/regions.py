@@ -3,6 +3,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from backend.app.idempotency import RequestKey, idempotent
 from backend.app.schemas import DatabaseId, RegionCreate, RegionOut, RegionUpdate
 from backend.app.security import require_admin
 from backend.db.database import get_db
@@ -25,12 +26,13 @@ def get_region(region_id: DatabaseId, db: Session = Depends(get_db)):
 
 
 @router.post("", response_model=RegionOut, status_code=status.HTTP_201_CREATED)
-def create_region(payload: RegionCreate, db: Session = Depends(get_db), _=Depends(require_admin)):
+@idempotent(RegionOut)
+def create_region(payload: RegionCreate, request_key: RequestKey, db: Session = Depends(get_db), actor=Depends(require_admin)):
     if db.query(Region).filter((Region.name == payload.name) | (Region.code == payload.code)).first():
         raise HTTPException(status_code=400, detail="Регион с таким названием или кодом уже существует")
     region = Region(**payload.model_dump())
     db.add(region)
-    db.commit()
+    db.flush()
     db.refresh(region)
     return region
 

@@ -56,6 +56,12 @@ def normalize_url(url: str) -> str:
     return urlunsplit((scheme, netloc, path, urlencode(sorted(params, key=lambda part: part[0])), ""))
 
 
+def content_hash(key: str, title: str, content: str) -> str:
+    # Different URLs may carry the same text. Keep separate records so their origins
+    # and deletion status remain trackable, even when the records share a cluster.
+    return hashlib.sha256(f"{key}\n{title}\n{content}".encode()).hexdigest()
+
+
 def url_key(url: str) -> str | None:
     normalized = normalize_url(url)
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest() if normalized else None

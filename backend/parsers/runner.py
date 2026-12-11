@@ -1,5 +1,4 @@
 """Normalisation, deduplication, ML analysis and persistence of parsed content."""
-import hashlib
 import logging
 import re
 from dataclasses import dataclass
@@ -21,12 +20,6 @@ from backend.parsers.telegram_parser import extract_channel_handle, parse_telegr
 from backend.parsers.web_parser import enrich_draft_if_needed, parse_web_source_detailed
 
 logger = logging.getLogger("pulsenews.runner")
-
-
-def _content_hash(key: str, title: str, content: str) -> str:
-    # Different URLs may carry the same text. Keep separate records so their origins
-    # and deletion status remain trackable, even when the records share a cluster.
-    return hashlib.sha256(f"{key}\n{title}\n{content}".encode()).hexdigest()
 
 
 def _get_or_create_category(db: Session, name: str) -> Category:
@@ -131,7 +124,7 @@ def _process_draft(
                 existing.snippet = (draft.get("snippet") or content)[:500]
             if not existing.image_url and draft.get("image_url"):
                 existing.image_url = draft.get("image_url")
-            existing.content_hash = _content_hash(key, existing.title, content)
+            existing.content_hash = dedup.content_hash(key, existing.title, content)
             vector, _ = _fingerprint(db, existing.title, content)
             stored = db.get(NewsFingerprint, existing.id)
             if vector is not None:
@@ -166,7 +159,7 @@ def _process_draft(
         image_url=draft.get("image_url"),
         original_url=url,
         original_url_key=key,
-        content_hash=_content_hash(key, title, content),
+        content_hash=dedup.content_hash(key, title, content),
         published_at=published_at,
         language_code=language.code if language else analysis["language"],
         is_explicit=analysis["is_explicit"],

@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 from backend.app.schemas import DatabaseId, AiSummaryResponse, NewsFeedQuery, NewsFeedResponse, NewsOut, ShareInfo
 from backend.app.security import get_current_user, get_current_user_optional, premium_access
 from backend.db.database import get_db
-from backend.db.models import Bookmark, News, Tag, User, ViewHistory
+from backend.db.models import Bookmark, Category, News, Region, Source, Tag, User, ViewHistory
+from backend.ml_models import dedup
 from backend.ml_models.service import generate_summary
 
 router = APIRouter(prefix="/news", tags=["Новости и лента"])
@@ -47,6 +48,29 @@ def _diversify(items: List[News], max_in_row: int = 2) -> List[News]:
         if not placed:
             result.append(pending.pop(0))
     return result
+
+
+@router.post("", response_model=NewsOut, status_code=201)
+@idempotent(NewsOut)
+def create_news(payload: NewsCreate, request_key: RequestKey, db: Session = Depends(get_db), actor=Depends(require_admin)):
+    for model, ref in ((Source, payload.source_id), (Category, payload.category_id), (Region, payload.region_id)):
+        if ref is not None and db.get(model, ref) is None:
+            raise HTTPException(422, "Неизвестный источник, категория или регион")
+    tags = db.query(Tag).filter(Tag.id.in_(payload.tag_ids)).all() if payload.tag_ids else []
+    if len(tags) != len(set(payload.tag_ids)):
+        raise HTTPException(422, "Неизвестный тег")
+
+    key = dedup.url_key(payload.original_url)
+    if not key:
+        raise HTTPException(422, "Некорректный URL новости")
+    digest = dedup.content_hash(key, payload.title, payload.content or "")
+    if dedup.exact_duplicate(db, payload.original_url, key):
+        raise HTTPException(409, "Новость уже существует")
+    news = News(**payload.model_dump(exclude={"tag_ids", "published_at"}), tags=tags, content_hash=digest, original_url_key=key,
+                published_at=payload.published_at or datetime.utcnow())
+    db.add(news)
+    db.flush()
+    return news
 
 
 @router.get("", response_model=NewsFeedResponse)

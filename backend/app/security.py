@@ -109,7 +109,7 @@ def decode_token(token: str, expected_type: str = "access") -> dict:
     return payload
 
 
-def create_user_session(db: Session, user: User, device_info: str | None = None) -> tuple[str, str]:
+def create_user_session(db: Session, user: User, device_info: str | None = None, *, commit: bool = True) -> tuple[str, str]:
     """Creates a session row and returns (access_token, refresh_token)."""
     session = UserSession(
         user_id=user.id,
@@ -123,7 +123,8 @@ def create_user_session(db: Session, user: User, device_info: str | None = None)
     refresh_token = create_refresh_token({"sub": str(user.id), "sid": session.id})
     session.refresh_token_hash = hash_token(refresh_token)
     access_token = _session_access_token(user, session.id)
-    db.commit()
+    if commit:
+        db.commit()
     return access_token, refresh_token
 
 

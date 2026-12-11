@@ -303,7 +303,15 @@ class NewsBase(BaseModel):
 
 
 class NewsCreate(NewsBase):
-    tag_ids: List[int] = Field(default_factory=list)
+    title: str = Field(min_length=1, max_length=500)
+    original_url: str = Field(min_length=1, max_length=1000)
+    snippet: Optional[str] = Field(None, max_length=600)
+    image_url: Optional[str] = Field(None, max_length=1000)
+    language_code: str = Field("ru", min_length=1, max_length=10)
+    source_id: DatabaseId
+    category_id: Optional[DatabaseId] = None
+    region_id: Optional[DatabaseId] = None
+    tag_ids: List[DatabaseId] = Field(default_factory=list)
 
 
 class TelegramEntity(BaseModel):
