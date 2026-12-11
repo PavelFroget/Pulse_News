@@ -254,3 +254,14 @@ class SavedFilter(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     user = relationship("User", back_populates="saved_filters")
+
+class IdempotencyKey(Base):
+    __tablename__ = "idempotency_keys"
+
+    # Zero scopes public registrations; authenticated users have positive IDs.
+    user_id = Column(Integer, primary_key=True)
+    endpoint = Column(String(128), primary_key=True)
+    key = Column(String(36), primary_key=True)
+    request_hash = Column(String(64), nullable=False)
+    response = Column(Text)
+    created_at = Column(DateTime, nullable=False, index=True)

@@ -5,6 +5,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from backend.app.idempotency import RequestKey, idempotent
 from backend.app.config import settings
 from backend.app.rate_limiter import login_rate_limiter
 from backend.app.schemas import (
@@ -54,7 +55,8 @@ def _token_response(user: User, access: str, refresh: str) -> TokenResponse:
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: UserRegister, request: Request, db: Session = Depends(get_db)):
+@idempotent(TokenResponse)
+def register(payload: UserRegister, request: Request, request_key: RequestKey, db: Session = Depends(get_db)):
     if not payload.consent:
         raise HTTPException(status_code=400, detail="Необходимо согласие на обработку персональных данных")
     validate_password_strength(payload.password)
@@ -95,7 +97,7 @@ def register(payload: UserRegister, request: Request, db: Session = Depends(get_
         )
     )
 
-    access, refresh = create_user_session(db, user, _device(request))
+    access, refresh = create_user_session(db, user, _device(request), commit=False)
     return _token_response(user, access, refresh)
 
 
