@@ -12,7 +12,7 @@ from backend.app.schemas import NewsCreate, DatabaseId, AiSummaryResponse, NewsF
 from backend.app.security import get_current_user, get_current_user_optional, require_admin
 from backend.db.database import get_db
 from backend.db.models import Bookmark, Category, News, Region, Source, Tag, User, ViewHistory
-from backend.parsers.runner import content_hash
+from backend.ml_models import dedup
 from backend.ml_models.service import generate_summary
 
 router = APIRouter(prefix="/news", tags=["Новости и лента"])
@@ -61,10 +61,13 @@ def create_news(payload: NewsCreate, request_key: RequestKey, db: Session = Depe
     if len(tags) != len(set(payload.tag_ids)):
         raise HTTPException(422, "Неизвестный тег")
 
-    digest = content_hash(payload.title, payload.content or "")
-    if db.query(News.id).filter(or_(News.original_url == payload.original_url, News.content_hash == digest)).first():
+    key = dedup.url_key(payload.original_url)
+    if not key:
+        raise HTTPException(422, "Некорректный URL новости")
+    digest = dedup.content_hash(key, payload.title, payload.content or "")
+    if dedup.exact_duplicate(db, payload.original_url, key):
         raise HTTPException(409, "Новость уже существует")
-    news = News(**payload.model_dump(exclude={"tag_ids", "published_at"}), tags=tags, content_hash=digest,
+    news = News(**payload.model_dump(exclude={"tag_ids", "published_at"}), tags=tags, content_hash=digest, original_url_key=key,
                 published_at=payload.published_at or datetime.utcnow())
     db.add(news)
     db.flush()
