@@ -11,16 +11,24 @@ from backend.db.models import IdempotencyKey, News, Region, Tag, User, UserSessi
 from backend.main import app
 
 
+@pytest.fixture
+def news_url():
+    url = f"https://example.test/{uuid4().hex}"
+    yield url
+    with SessionLocal.begin() as db:
+        db.query(News).filter_by(original_url=url).delete()
+
+
 @pytest.mark.parametrize("route,model,lookup", [
     ("tags", Tag, "name"), ("regions", Region, "name"), ("news", News, "title"),
     ("auth/register", User, "email"),
 ])
-def test_replay_and_conflict(client, admin_headers, route, model, lookup):
+def test_replay_and_conflict(client, admin_headers, route, model, lookup, news_url):
     unique = uuid4().hex[:16]
     payload = {
         "tags": {"name": unique, "slug": unique},
         "regions": {"name": unique, "code": unique},
-        "news": {"title": unique, "original_url": "https://example.test/" + unique,
+        "news": {"title": unique, "original_url": news_url,
                  "source_id": client.get("/api/sources").json()[0]["id"]},
         "auth/register": {"email": unique + "@example.test", "password": "Test-strong123!"},
     }[route]
