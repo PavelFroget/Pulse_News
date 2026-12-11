@@ -1,91 +1,94 @@
-# PulseNews — Агрегатор новостей
+# PulseNews — агрегатор новостей
 
-[![PulseNews CI](https://github.com/PavelFroget/Pulse_News/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/PavelFroget/Pulse_News/actions/workflows/ci.yml)
+[![PulseNews CI](https://github.com/PavelFroget/Pulse_News/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/PavelFroget/Pulse_News/actions/workflows/ci.yml)
 
-Сервис автоматического сбора, классификации и персонализированной выдачи новостей из веб-источников и Telegram-каналов.
+Сервис собирает новости с сайтов и публичных страниц Telegram, классифицирует их и формирует ленту с фильтрами, закладками и краткими пересказами.
 
-## Стек технологий
+- **Бэкенд:** Python 3.11+, FastAPI, SQLAlchemy, Pydantic, PyJWT. Локально — SQLite, на стенде — PostgreSQL 16.
+- **Интерфейс:** React 18, Vite, Tailwind CSS. Для запуска без Docker нужен Node.js 22+ с npm.
+- **Развёртывание:** Docker Compose и Nginx локально; GitHub Actions, OpenTofu, Yandex Serverless Containers, Container Registry и Lockbox на стенде.
 
-- **Backend:** Python 3.11+, FastAPI, SQLAlchemy, SQLite, Pydantic v2, PyJWT
-- **Frontend:** React 18, Vite, Tailwind CSS
-- **ML / NLP:** Определение тегов, категории, региона, языка и даты публикации
-- **Инфраструктура:** Docker, Docker Compose, Nginx
+## Запуск через Docker
 
----
-
-## Быстрый запуск
-
-### Через Docker (рекомендуется)
-
-```bat
-start\start.bat
-```
-Либо напрямую:
-```bash
-docker compose up --build -d
-```
-
-| Сервис | Адрес |
-| :--- | :--- |
-| Приложение (Frontend) | http://localhost:5173 |
-| Документация API (Swagger) | http://localhost:8000/api/docs |
-| Проверка статуса (Health) | http://localhost:8000/api/health |
-
-Остановка контейнеров:
-```bat
-start\stop.bat
-```
-
-### Локальный запуск (без Docker)
-
-**1. Бэкенд:**
-```bash
-pip install -r backend/requirements.txt
-uvicorn backend.main:app --reload --port 8000
-```
-
-**2. Фронтенд:**
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
----
-
-## Демо-аккаунты
-
-| Роль | Email | Пароль |
-| :--- | :--- | :--- |
-| Администратор | `admin@pulsenews.local` | `Admin123!` |
-| Пользователь | `user@pulsenews.local` | `Demo123!` |
-| Премиум | `premium@pulsenews.local` | `Demo123!` |
-
----
-
-## Запуск тестов
-
-```bash
-pytest qa/backend
-```
-
-## Проверка авторизации и личных ресурсов
-
-Из корня проекта запустите `python -m pytest qa/backend/test_auth.py qa/backend/test_auth_access.py`. Тесты используют временную SQLite и демо-аккаунты.
-
-- Access действует до 15 минут, refresh — до 30 дней. При установке меньших положительных значений используются они. Более длинный срок в окружении нужно исправить перед запуском. Хранятся SHA-256-хеши refresh.
-- `POST /api/auth/logout` завершает текущую сессию, `?all_devices=true` — все сессии владельца. Повторное предъявление действительного по подписи и сроку токена отозванной сессии записывает событие `auth.token.reuse_attempt`. При повторе заменённого refresh отзывается соответствующая сессия.
-- Личные коллекции выбираются по текущему аккаунту. Явное обращение с чужим `user_id`, удаление чужого сохранённого фильтра и отзыв чужой сессии возвращают 403. Удаление закладки по `news_id` без указания владельца работает только с личной коллекцией; отсутствие своей записи возвращает 404.
-- При `DEMO_MODE=false` нужен собственный секрет подписи не короче 32 байт. Сид создаёт демо-аккаунты только в деморежиме. При запуске вне деморежима ранее созданные активные демо-аккаунты с исходными паролями отключаются, их сессии отзываются. Для облачного развёртывания задайте GitHub secret `SECRET_KEY` и используйте отдельный администраторский аккаунт.
-
-### Граничные запросы API
-
-Автотесты используют временную SQLite. Из корня проекта запустите:
+Из корня репозитория, с запущенным Docker и Compose 2.24+:
 
 ```sh
-python -m pytest qa/backend/test_api_boundaries.py qa/backend/test_auth_access.py
+docker compose up -d --build --wait
 ```
 
-Для `GET /api/news` параметр `limit` принимает значения от 1 до 50. Для следующей страницы передайте значение `next_cursor` в `cursor` или `page`. Неизвестный параметр, неверная дата, некорректный идентификатор и слишком длинная поисковая строка возвращают 422. Пустая выборка возвращает 200 и `items: []`.
+| Что открыть | Адрес |
+| --- | --- |
+| Интерфейс | <http://127.0.0.1:5173> |
+| Swagger / OpenAPI | <http://127.0.0.1:8000/api/docs> |
+| Проверка API и БД | <http://127.0.0.1:8000/api/health> |
 
-Ошибки API содержат поле `detail`. Для 422 это список ошибок с полями `loc`, `type` и `msg`. При блокировке повторных попыток входа сервер возвращает 429 и заголовок `Retry-After` в секундах.
+При первом запуске бэкенд создаёт таблицы и заполняет справочники и учебные новости. Compose хранит SQLite в томе `pulsenews_news_data`. `docker compose down` останавливает сервисы без удаления данных. На Windows также доступны `start\start.bat` и `start\stop.bat`.
+
+## Запуск без Docker
+
+Из корня репозитория создайте окружение `python -m venv .venv` и активируйте его (`.\.venv\Scripts\Activate.ps1` в PowerShell или `source .venv/bin/activate` в Bash). Затем:
+
+```sh
+python -m pip install -r backend/requirements.txt
+python -c "from backend.main import initialize; initialize()"
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+`initialize()` можно запускать повторно: он создаёт недостающие таблицы и применяет предусмотренное кодом обновление SQLite. Отдельного Alembic-проекта нет; при обычном старте API инициализация выполняется автоматически. SQLite по умолчанию — `backend/news_aggregator.db`.
+
+В другом терминале из корня репозитория:
+
+```sh
+cd frontend
+npm ci
+npm run dev -- --host 127.0.0.1 --strictPort
+```
+
+Vite проксирует `/api` на `127.0.0.1:8000`. Для проверки сборки интерфейса выполните `npm run build` из `frontend/`.
+
+## Настройки `.env`
+
+Для локального запуска с настройками скопируйте [backend/.env.example](backend/.env.example) в `.env` **в корне репозитория**, не перезаписывая существующий файл. И Python, и Compose читают этот файл; Compose переопределяет `DATABASE_URL` и `PORT` своими локальными значениями. Переменные окружения имеют приоритет над `.env` при запуске Python без Docker.
+
+| Настройка | Что делает |
+| --- | --- |
+| `DEMO_MODE`, `SEED_ON_START` | Локально включены: учебные данные и публичные [демо-аккаунты](backend/db/seed.py). На стенде `DEMO_MODE=false`: демо-учётки не создаются. |
+| `SECRET_KEY` | С пустым значением демопроцесс генерирует временный ключ, поэтому перезапуск сбрасывает сессии. Вне деморежима нужен отдельный случайный ключ от 32 байт. |
+| `DATABASE_URL`, `DB_PATH`, `REQUIRE_POSTGRES` | DSN, путь локальной SQLite и запрет на подмену PostgreSQL локальным файлом. На стенде DSN и JWT-ключ поступают из Lockbox. |
+| `ENABLE_SCHEDULER`, `ENABLE_TELEGRAM_PARSING` | По умолчанию выключены; стенд работает с подготовленными данными, без фонового парсинга. |
+| `CORS_ORIGINS` | Origin через запятую; пусто — без межсайтового доступа. `*` предназначен для локального запуска. |
+| `API_RATE_LIMIT_ENABLED`, `FEED_CACHE_TTL_SECONDS` | Общие для сессий 60 запросов в скользящую минуту на авторизованный аккаунт (429 и `Retry-After` при превышении); TTL кэша стандартной анонимной ленты. |
+
+Реальные ключи, файлы `.env`, сессии Telegram и облачные ключи не коммитьте. Переменные `VITE_*` могут попасть в публичную сборку и не подходят для секретов. См. [отчёт по аудиту секретов](info/audit-secrets.md).
+
+## Основные API
+
+- `GET /api/health` — готовность приложения и БД (503 при недоступной БД).
+- `GET /api/news` — лента. `limit`: 1–50; для следующей страницы используйте `next_cursor` в `cursor` или `page`. Некорректные параметры дают 422; пустая выборка — 200 и `items: []`.
+- `/api/auth` — регистрация, вход, обновление и завершение сессий. Access действует до 15 минут, refresh — до 30 дней. Неудачные попытки входа имеют отдельный лимит.
+- `/api/users`, `/api/bookmarks` — личные настройки, история, фильтры и закладки по текущему аккаунту.
+- `/api/ml`, `/api/news/{id}/summary` — анализ текста и краткий пересказ. Полный контракт — в Swagger.
+
+## Тесты
+
+Из корня в активированном Python-окружении:
+
+```sh
+python -m pip install -r qa/backend/requirements-qa.txt -r qa/backend/requirements-lint.txt
+python -m ruff check backend deploy/yandex-cloud qa/load
+python -m pytest -c qa/backend/pytest.ini qa/backend/test_*.py
+python -m unittest discover -s deploy/yandex-cloud
+```
+
+В PowerShell вместо команды pytest с шаблоном передайте список файлов:
+
+```powershell
+$tests = @(Get-ChildItem qa/backend/test_*.py | Select-Object -ExpandProperty FullName)
+python -m pytest -c qa/backend/pytest.ini @tests
+```
+
+Бэкенд-тесты используют временную SQLite, тесты CD — подставные ответы облака. [Нагрузочный сценарий и результаты](qa/load/README.md) описывают отдельный запуск с PostgreSQL.
+
+## Стенд в Yandex Cloud
+
+Стенд публикует **API**, не веб-интерфейс. [Инструкция по запуску и откату](deploy/yandex-cloud/README.md) описывает создание каталога, подготовку Lockbox и GitHub Variables, проверку API и первый реальный деплой. После настройки изменения в `master` публикует [CD Yandex Cloud Staging](.github/workflows/cd-yandex-cloud.yml).

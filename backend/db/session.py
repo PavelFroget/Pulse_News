@@ -40,7 +40,7 @@ def build_engine():
     if dialect == "sqlite":
         options["connect_args"] = {"check_same_thread": False, "timeout": timeout}
     elif dialect == "postgresql":
-        options["connect_args"] = {"connect_timeout": timeout, "options": f"-c statement_timeout={timeout * 1000}"}
+        options["connect_args"] = {"connect_timeout": timeout}
 
     if dialect == "sqlite" and url.database in (None, "", ":memory:"):
         options["poolclass"] = StaticPool
@@ -73,6 +73,17 @@ def build_engine():
         def set_statement_deadline(conn, cursor, statement, parameters, context, executemany):
             deadline = monotonic() + timeout
             cursor.connection.set_progress_handler(lambda: monotonic() >= deadline, 1000)
+    elif dialect == "postgresql":
+        @event.listens_for(engine, "connect")
+        def configure_postgres_timeout(connection, _record):
+            # Set it on the session, not as a startup option forwarded through Odyssey.
+            autocommit = connection.autocommit
+            connection.autocommit = True
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute("SET statement_timeout TO %s", (timeout * 1000,))
+            finally:
+                connection.autocommit = autocommit
 
     return engine
 

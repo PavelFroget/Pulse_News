@@ -19,15 +19,16 @@ def get_db(request: Request):
         db.close()
 
 
-def init_db() -> None:
+def init_db(bind=None) -> None:
     # Import models so that metadata is populated before create_all.
     from backend.db import models  # noqa: F401
 
-    Base.metadata.create_all(bind=engine)
+    bind = engine if bind is None else bind
+    Base.metadata.create_all(bind=bind)
 
     # Safe migration for existing SQLite database
-    if engine.dialect.name == "sqlite":
-        with engine.begin() as conn:
+    if bind.dialect.name == "sqlite":
+        with bind.begin() as conn:
             columns = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(news)").fetchall()]
             if "image_url" not in columns:
                 conn.exec_driver_sql("ALTER TABLE news ADD COLUMN image_url VARCHAR(1000)")

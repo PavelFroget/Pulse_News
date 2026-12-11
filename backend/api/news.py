@@ -1,12 +1,14 @@
 import json
 import urllib.parse
 from datetime import date, datetime, timedelta
+from time import monotonic
 from typing import Annotated, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import desc, or_
 from sqlalchemy.orm import Session
 
+from backend.app.config import settings
 from backend.app.schemas import DatabaseId, AiSummaryResponse, NewsFeedQuery, NewsFeedResponse, NewsOut, ShareInfo
 from backend.app.security import get_current_user, get_current_user_optional
 from backend.db.database import get_db
@@ -16,6 +18,7 @@ from backend.ml_models.service import generate_summary
 router = APIRouter(prefix="/news", tags=["Новости и лента"])
 
 FRONTEND_URL = "http://localhost:5173"
+DEFAULT_FEED = NewsFeedQuery()
 
 
 def _serialize(item: News, bookmarked_ids: set[int] | None = None) -> NewsOut:
@@ -52,9 +55,19 @@ def _diversify(items: List[News], max_in_row: int = 2) -> List[News]:
 @router.get("", response_model=NewsFeedResponse)
 def get_news_feed(
     filters: Annotated[NewsFeedQuery, Query()],
+    request: Request,
+    response: Response,
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
+    ttl = settings.FEED_CACHE_TTL_SECONDS
+    cacheable = ttl > 0 and current_user is None and not request.headers.get("authorization") and filters == DEFAULT_FEED
+    if cacheable:
+        cached = getattr(request.app.state, "default_feed", None)
+        if cached and monotonic() - cached[0] < ttl:
+            response.headers["X-Feed-Cache"] = "HIT"
+            return cached[1]
+
     page = filters.cursor or filters.page
     limit = filters.limit
     q = db.query(News).filter(
@@ -108,7 +121,7 @@ def get_news_feed(
     bookmarked = _bookmarked_ids(db, current_user)
     total_pages = (total + limit - 1) // limit if total else 1
 
-    return NewsFeedResponse(
+    feed = NewsFeedResponse(
         items=[_serialize(item, bookmarked) for item in items],
         total=total,
         page=page,
@@ -116,6 +129,10 @@ def get_news_feed(
         total_pages=total_pages,
         next_cursor=page + 1 if page < total_pages else None,
     )
+    if cacheable:
+        request.app.state.default_feed = (monotonic(), feed)
+        response.headers["X-Feed-Cache"] = "MISS"
+    return feed
 
 
 @router.get("/{news_id}", response_model=NewsOut)

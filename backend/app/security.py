@@ -13,6 +13,7 @@ from sqlalchemy import func, literal, or_, select, update
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
+from backend.app.user_rate_limit import enforce_user_rate_limit
 from backend.db.database import get_db
 from backend.db.models import User, UserSession
 
@@ -242,7 +243,10 @@ def get_current_user_optional(
     token: Optional[str] = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
 ) -> Optional[User]:
-    return _resolve_user(token, db)
+    user = _resolve_user(token, db)
+    if user is not None:
+        enforce_user_rate_limit(db, user.id)
+    return user
 
 
 def get_current_user(
@@ -262,6 +266,7 @@ def get_current_user(
             detail="Недействительный токен или сессия завершена",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    enforce_user_rate_limit(db, user.id)
     return user
 
 
