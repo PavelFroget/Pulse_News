@@ -56,9 +56,10 @@ Vite проксирует `/api` на `127.0.0.1:8000`. Для проверки 
 | `DEMO_MODE`, `SEED_ON_START` | Локально включены: учебные данные и публичные [демо-аккаунты](backend/db/seed.py). На стенде `DEMO_MODE=false`: демо-учётки не создаются. |
 | `SECRET_KEY` | С пустым значением демопроцесс генерирует временный ключ, поэтому перезапуск сбрасывает сессии. Вне деморежима нужен отдельный случайный ключ от 32 байт. |
 | `DATABASE_URL`, `DB_PATH`, `REQUIRE_POSTGRES` | DSN, путь локальной SQLite и запрет на подмену PostgreSQL локальным файлом. На стенде DSN и JWT-ключ поступают из Lockbox. |
-| `ENABLE_SCHEDULER`, `ENABLE_TELEGRAM_PARSING` | По умолчанию выключены; стенд работает с подготовленными данными, без фонового парсинга. |
+| `ENABLE_SCHEDULER`, `ENABLE_TELEGRAM_PARSING` | По умолчанию выключены; стенд работает с подготовленными данными, без фонового парсинга. Настройка источников и опционального доступа через API описана в [инструкции по Telegram](backend/docs/telegram/README.md). |
 | `CORS_ORIGINS` | Origin через запятую; пусто — без межсайтового доступа. `*` предназначен для локального запуска. |
 | `API_RATE_LIMIT_ENABLED`, `FEED_CACHE_TTL_SECONDS` | Лимит запросов с авторизацией: 60 в скользящую минуту на аккаунт, общий для всех сессий (429 и `Retry-After` при превышении); TTL кэша стандартной анонимной ленты. |
+| `PAYMENT_MODE`, `PAYMENT_WEBHOOK_SECRET` | `test` включает локальную имитацию платежей без списаний, `disabled` отключает её. Секрет задайте только для проверки подписанных тестовых уведомлений. |
 | `USE_PULSE_HEADER` | Включён в образе стенда: клиент передаёт токен в `X-PulseNews-Authorization`, поскольку `Authorization` зарезервирован Yandex Cloud. Локально используется `Authorization`. |
 | `AD_REDIRECT_TARGETS`, `DEDUP_*` | Настройки [перехода по рекламным заглушкам](backend/docs/ads/README.md) и [дедупликации](backend/docs/dedup/README.md). |
 
@@ -71,6 +72,7 @@ Vite проксирует `/api` на `127.0.0.1:8000`. Для проверки 
 - `/api/auth` — регистрация, вход, обновление и завершение сессий. Access действует до 15 минут, refresh — до 30 дней. Неудачные попытки входа имеют отдельный лимит.
 - `/api/users`, `/api/bookmarks` — личные настройки, история, фильтры и закладки по текущему аккаунту.
 - `/api/ml`, `/api/news/{id}/summary` — анализ текста и краткий пересказ. Полный контракт — в Swagger.
+- `/api/subscriptions` — тестовое оформление и управление подпиской; `GET /api/subscriptions/plans` — список тарифов.
 - `GET /api/ads/click` — переход к настроенной рекламной заглушке.
 
 ## Тесты
@@ -95,4 +97,4 @@ python -m pytest -c qa/backend/pytest.ini @tests
 
 ## Стенд в Yandex Cloud
 
-Стенд публикует **сайт и API по одному HTTPS-адресу**: `/` — лента, `/api/docs` — Swagger, `/api/health` — готовность API и БД. [Инструкция по эксплуатации](deploy/yandex-cloud/README.md) описывает выкладку, проверку, откат и паузу без удаления данных. [Workflow CD Yandex Cloud Staging](.github/workflows/cd-yandex-cloud.yml) подготовлен, но автодеплой не подключён: нужно согласовать ветку и настроить OIDC и GitHub Variables.
+Стенд публикует **сайт и API по одному HTTPS-адресу**: `/` — лента, `/api/docs` — Swagger, `/api/health` — готовность API и БД. [Инструкция по эксплуатации](deploy/yandex-cloud/README.md) описывает выкладку, проверку, откат и паузу без удаления данных. [Workflow CD Yandex Cloud Staging](.github/workflows/cd-yandex-cloud.yml) запускается только при `YC_STAGING_DEPLOY_ENABLED=true` и совпадении ветки с `YC_STAGING_BRANCH`; по умолчанию автодеплой выключен.
