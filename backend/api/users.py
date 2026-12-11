@@ -78,7 +78,8 @@ def get_history(
 ):
     rows = (
         db.query(ViewHistory)
-        .filter(ViewHistory.user_id == current_user.id)
+        .join(ViewHistory.news)
+        .filter(ViewHistory.user_id == current_user.id, News.content_status != "deleted")
         .order_by(desc(ViewHistory.viewed_at))
         .limit(min(limit, 200))
         .all()

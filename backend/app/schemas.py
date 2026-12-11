@@ -233,6 +233,23 @@ class NewsCreate(NewsBase):
     tag_ids: List[int] = Field(default_factory=list)
 
 
+class TelegramEntity(BaseModel):
+    type: str
+    offset: int
+    length: int
+    url: Optional[str] = None
+
+
+class TelegramMedia(BaseModel):
+    type: str
+    url: Optional[str] = None
+
+
+class TelegramMetadata(BaseModel):
+    entities: List[TelegramEntity] = Field(default_factory=list)
+    media: List[TelegramMedia] = Field(default_factory=list)
+
+
 class NewsOut(ORMModel):
     id: int
     title: str
@@ -249,6 +266,8 @@ class NewsOut(ORMModel):
     cluster_id: Optional[int] = None
     canonical_news_id: Optional[int] = None
     content_status: str = "active"
+    deleted: bool = False
+    telegram_metadata: Optional[TelegramMetadata] = None
     source: Optional[SourceOut] = None
     category: Optional[CategoryOut] = None
     region: Optional[RegionOut] = None
