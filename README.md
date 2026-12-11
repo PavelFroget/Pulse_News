@@ -4,9 +4,11 @@
 
 Сервис собирает новости с сайтов и публичных страниц Telegram, классифицирует их и формирует ленту с фильтрами, закладками и краткими пересказами.
 
-- **Бэкенд:** Python 3.11+, FastAPI, SQLAlchemy, Pydantic, PyJWT. Локально — SQLite, на стенде — PostgreSQL 16.
-- **Интерфейс:** React 18, Vite, Tailwind CSS. Для запуска без Docker нужен Node.js 22+ с npm.
-- **Развёртывание:** Docker Compose и Nginx локально; OpenTofu, Yandex Serverless Containers, Container Registry и Lockbox на стенде. Для автодеплоя подготовлен workflow GitHub Actions.
+## Подвал (#12)
+
+Контакты и копирайт в `frontend/src/components/footerInfo.js` сохранены из исходного проекта и требуют подтверждения перед публикацией. Навигация задана в `Footer.jsx`. Пункты экспорта и отключения рекламы открывают сравнение тарифов. Остальные юридические тексты не согласованы с аналитиком.
+
+## Стек технологий
 
 ## Запуск через Docker
 
@@ -93,8 +95,11 @@ $tests = @(Get-ChildItem qa/backend/test_*.py | Select-Object -ExpandProperty Fu
 python -m pytest -c qa/backend/pytest.ini @tests
 ```
 
-Бэкенд-тесты используют временную SQLite, тесты CD — подставные ответы облака. [Нагрузочный сценарий и результаты](qa/load/README.md) описывают отдельный запуск с PostgreSQL.
+Ошибки API содержат поле `detail`. Для 422 это список ошибок с полями `loc`, `type` и `msg`. При блокировке повторных попыток входа сервер возвращает 429 и заголовок `Retry-After` в секундах.
 
-## Стенд в Yandex Cloud
 
-Стенд публикует **сайт и API по одному HTTPS-адресу**: `/` — лента, `/api/docs` — Swagger, `/api/health` — готовность API и БД. [Инструкция по эксплуатации](deploy/yandex-cloud/README.md) описывает выкладку, проверку, откат и паузу без удаления данных. [Workflow CD Yandex Cloud Staging](.github/workflows/cd-yandex-cloud.yml) запускается только при `YC_STAGING_DEPLOY_ENABLED=true` и совпадении ветки с `YC_STAGING_BRANCH`; по умолчанию автодеплой выключен.
+## Рекламные места (#14)
+
+В `frontend/src/components/Layout.jsx` для всех страниц заданы три позиции. Верхняя (970 × 90) и нижняя (728 × 90) сужаются по ширине экрана. Боковая (300 × 250) при ширине окна меньше 1600 px переходит под контент. Для Premium и администраторов места скрыты.
+
+Форматы заданы в `frontend/src/components/AdSlot.jsx`. Для подключения рекламы передайте адаптивный компонент внутрь соответствующего блока, например `<AdSlot position="top"><Campaign /></AdSlot>`. Без содержимого видна некликабельная заглушка.

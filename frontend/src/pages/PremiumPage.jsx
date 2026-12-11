@@ -214,8 +214,14 @@ function FaqBlock({ plans }) {
 }
 
 function CompareBlock() {
+  // Тарифы загружаются после первого прохода ScrollToTop.
+  const sectionRef = useRef(null)
+  useEffect(() => {
+    if (window.location.hash === '#compare') sectionRef.current?.scrollIntoView()
+  }, [])
+
   return (
-    <section id="compare" className="premium-section" aria-labelledby="premium-compare-title">
+    <section ref={sectionRef} id="compare" className="premium-section scroll-mt-24" aria-labelledby="premium-compare-title">
       <div className="container-page">
         <div className="premium-section__head premium-section__head--stack">
           <div>
