@@ -22,8 +22,12 @@ def get_db(request: Request):
 def init_db() -> None:
     # Import models so that metadata is populated before create_all.
     from backend.db import models  # noqa: F401
+    from backend.db.migrations import migrate_news_dedup
 
     Base.metadata.create_all(bind=engine)
+    if engine.dialect.name in {"sqlite", "postgresql"}:
+        with engine.begin() as conn:
+            migrate_news_dedup(conn)
 
     # Safe migration for existing SQLite database
     if engine.dialect.name == "sqlite":
