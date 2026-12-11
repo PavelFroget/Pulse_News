@@ -1,3 +1,4 @@
+import { footerInfo } from './footerInfo'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
@@ -76,26 +77,6 @@ function ExternalLink({ href, label, children }) {
         ↗
       </span>
     </a>
-  )
-}
-
-function DisabledItem({ children, note = 'скоро' }) {
-  return (
-    <li>
-      <span
-        aria-disabled="true"
-        title="Функция пока недоступна"
-        className="link-brut-disabled"
-      >
-        <span aria-hidden="true" className="mr-1 text-acid/30">
-          &gt;&gt;
-        </span>
-        {children}
-        <span className="ml-1.5 text-[9px] uppercase tracking-[0.18em] text-dim">
-          [{note}]
-        </span>
-      </span>
-    </li>
   )
 }
 
@@ -217,7 +198,7 @@ export default function Footer() {
 
       <div className="container-page py-12">
         {/* Main 5-column grid: Brand Info + 4 Navigation Columns */}
-        <div className="grid gap-8 lg:grid-cols-5">
+        <div className="grid gap-8 [overflow-wrap:anywhere] lg:grid-cols-5">
           {/* Brand & Mission column */}
           <div className="lg:col-span-1">
             <p className="tech-acid">sys://about</p>
@@ -271,13 +252,13 @@ export default function Footer() {
               toggleSection={toggleSection}
             >
               <li>
-                <ExternalLink href="https://t.me/pulsenews" label="Telegram-канал PulseNews">
+                <ExternalLink href={footerInfo.telegram} label="Telegram-канал PulseNews">
                   Telegram-канал
                 </ExternalLink>
               </li>
               <li>
                 <a
-                  href="mailto:support@pulsenews.local"
+                  href={footerInfo.support}
                   className="link-brut"
                   aria-label="Написать в службу поддержки"
                 >
@@ -286,7 +267,7 @@ export default function Footer() {
               </li>
               <li>
                 <a
-                  href="mailto:press@pulsenews.local"
+                  href={footerInfo.press}
                   className="link-brut"
                   aria-label="Написать в отдел по работе со СМИ и партнёрами"
                 >
@@ -313,8 +294,16 @@ export default function Footer() {
                   <Arrow />Тариф Premium
                 </Link>
               </li>
-              <DisabledItem>Экспорт в CSV/JSON</DisabledItem>
-              <DisabledItem>Отключение рекламы</DisabledItem>
+              <li>
+                <Link to="/premium#compare" className="link-brut">
+                  <Arrow />Экспорт в CSV/JSON
+                </Link>
+              </li>
+              <li>
+                <Link to="/premium#compare" className="link-brut">
+                  <Arrow />Отключение рекламы
+                </Link>
+              </li>
             </FooterSection>
           </div>
 
@@ -365,7 +354,7 @@ export default function Footer() {
 
       <div className="border-t border-line py-4">
         <div className="container-page flex flex-col items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-dim sm:flex-row">
-          <span>все материалы принадлежат их законным правообладателям</span>
+          <span>{footerInfo.copyright}</span>
           <span className="text-acid/70">[EOF] · TRANSMISSION_COMPLETE</span>
         </div>
       </div>
