@@ -20,6 +20,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from backend.app.config import settings
+from backend.app.net_guard import UnsafeUrl, ensure_public_url
 
 logger = logging.getLogger("pulsenews.web_parser")
 
@@ -296,11 +297,25 @@ def _fetch(url: str, timeout: Optional[int] = None) -> Optional[httpx.Response]:
     try:
         with httpx.Client(
             timeout=timeout_sec,
-            follow_redirects=True,
+            follow_redirects=False,
             headers=DEFAULT_HEADERS,
-            verify=False,
+            verify=True,
         ) as client:
-            response = client.get(url)
+            target = url
+            for _ in range(6):
+                ensure_public_url(target)
+                response = client.get(target)
+                if response.is_redirect:
+                    location = response.headers.get("location")
+                    if not location:
+                        logger.warning("Redirect without a target for URL: %s", target)
+                        return None
+                    target = str(response.url.join(location))
+                    continue
+                break
+            else:
+                logger.warning("Too many redirects for URL: %s", url)
+                return None
             if response.status_code != 200:
                 logger.warning("HTTP %s for URL: %s", response.status_code, url)
                 return None
@@ -308,6 +323,9 @@ def _fetch(url: str, timeout: Optional[int] = None) -> Optional[httpx.Response]:
                 logger.warning("Response too large for URL: %s", url)
                 return None
             return response
+    except UnsafeUrl as exc:
+        logger.warning("Blocked fetch of %s: %s", url, exc)
+        return None
     except Exception as exc:
         logger.warning("Failed to fetch %s: %s", url, exc)
         return None

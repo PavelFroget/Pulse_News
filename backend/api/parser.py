@@ -15,9 +15,8 @@ from backend.parsers import runner
 router = APIRouter(prefix="/parser", tags=["Парсер новостей"])
 
 
-def _verify_parser_access(current_user: Optional[User] = Depends(get_current_user_optional)) -> Optional[User]:
-    if settings.DEMO_MODE and not settings.TELEGRAM_SESSION:
-        return current_user
+def _verify_parser_access(current_user: Optional[User] = Depends(get_current_user_optional)) -> User:
+    """Parser controls run jobs and fetch remote content, so only administrators may use them."""
     if not current_user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

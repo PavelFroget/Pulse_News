@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
+from backend.app.net_guard import UnsafeUrl, ensure_public_url
 from backend.db.database import SessionLocal
 from backend.db.models import Category, Language, News, NewsFingerprint, Region, Source, Tag
 from backend.db.session import DatabaseUnavailable
@@ -483,6 +484,21 @@ def test_parse_url(
             logs.append(f"SUCCESS: Успешно получено {len(drafts)} сообщений из канала @{meta_info.get('handle')}")
         else:
             logs.append(f"FETCH: Запрос к веб-ресурсу {clean_url}...")
+            try:
+                ensure_public_url(clean_url)
+            except UnsafeUrl as error:
+                logs.append(f"ERR: {error}")
+                return {
+                    "success": False,
+                    "error": str(error),
+                    "url": clean_url,
+                    "detected_type": detected_type,
+                    "fetched_count": 0,
+                    "created_count": 0,
+                    "duplicate_count": 0,
+                    "logs": logs,
+                    "items": [],
+                }
             drafts, meta_info = parse_web_source_detailed(clean_url, detected_type)
             if meta_info.get("error"):
                 logs.append(f"ERR: {meta_info['error']}")

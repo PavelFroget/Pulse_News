@@ -49,7 +49,7 @@ class Settings(DatabaseSettings, DedupSettings):
     TELEGRAM_SESSION: SecretStr | None = None
     TELEGRAM_FETCH_LIMIT: int = Field(default=35, ge=1, le=200)
     DEMO_MODE: bool = True
-    CORS_ORIGINS: str = "*"
+    CORS_ORIGINS: str = ""
 
     AD_REDIRECT_TARGETS: dict[BillboardId, AdTarget] = Field(default_factory=dict)
 
@@ -75,6 +75,9 @@ class Settings(DatabaseSettings, DedupSettings):
             raise RuntimeError("Set a private SECRET_KEY of at least 32 bytes for production")
         if self.REQUIRE_POSTGRES and not self.DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://")):
             raise RuntimeError("Set a PostgreSQL DATABASE_URL when REQUIRE_POSTGRES is enabled")
+        if self.DEMO_MODE and self.REQUIRE_POSTGRES:
+            # Demo seeding creates accounts with public passwords; never do that on a server database.
+            raise RuntimeError("Disable DEMO_MODE for a PostgreSQL deployment")
         if not self.DATABASE_URL:
             self.DATABASE_URL = f"sqlite:///{self.DB_PATH}"
 
