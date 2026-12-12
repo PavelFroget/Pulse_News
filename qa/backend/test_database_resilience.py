@@ -104,7 +104,7 @@ def test_pool_and_statement_timeouts(tmp_path, monkeypatch):
         engine.dispose()
 
 
-def test_parser_batch_rolls_back_completed_source(client, monkeypatch):
+def test_parser_batch_rolls_back_completed_source(client, admin_headers, monkeypatch):
     processed = []
 
     def parse_source(db, source, allow_telegram):
@@ -117,7 +117,7 @@ def test_parser_batch_rolls_back_completed_source(client, monkeypatch):
         return {"created": 0, "duplicates": 0}
 
     monkeypatch.setattr(runner, "parse_source", parse_source)
-    response = client.post("/api/parser/run-web")
+    response = client.post("/api/parser/run-web", headers=admin_headers)
     assert response.status_code == 503
     assert len(processed) == 1
     with database.SessionLocal() as db:

@@ -126,6 +126,28 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; script-src 'self'; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com data:; "
+    "img-src 'self' data: https:; connect-src 'self' https:; "
+    "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+    content_type = response.headers.get("content-type", "")
+    # Swagger UI on /api/docs needs its CDN assets, so the SPA policy covers only the site.
+    if content_type.startswith("text/html") and not request.url.path.startswith(settings.API_PREFIX):
+        response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+    return response
+
 for router in (
     subscriptions.router,
     health.router,
