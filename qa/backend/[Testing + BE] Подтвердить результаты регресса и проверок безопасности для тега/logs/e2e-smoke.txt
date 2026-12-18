@@ -1,0 +1,17 @@
+$ npx playwright test  # qa/e2e/smoke.spec.js, Microsoft Edge (channel msedge)
+
+Running 8 tests using 1 worker
+
+  ok 1 smoke.spec.js:10:1 › главная страница: hero, вкладки и лента (2.3s)
+  ok 2 smoke.spec.js:21:1 › главная страница: интерактивная 3D планета (1.1s)
+  ok 3 smoke.spec.js:27:1 › страница новости для гостя (1.4s)
+  ok 4 smoke.spec.js:35:1 › вход демо-пользователя и закладка (1.7s)
+  ok 5 smoke.spec.js:46:1 › профиль: сохранение интересов (1.7s)
+  ok 6 smoke.spec.js:55:1 › админ-панель: статистика, источники и вкладка тегов (Page 8) (1.7s)
+  ok 7 smoke.spec.js:71:1 › восстановление доступа (сценарий Забыли пароль) (2.0s)
+  ok 8 smoke.spec.js:83:1 › гость получает редирект на авторизацию из закладок (1.0s)
+
+  8 passed (13.9s)
+
+
+[exit code: 0]

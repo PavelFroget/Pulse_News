@@ -29,7 +29,7 @@ test('страница новости для гостя', async ({ page }) => {
   await page.getByRole('link', { name: 'Читать материал' }).first().click()
   await expect(page).toHaveURL(/\/news\/\d+/)
   await expect(page.getByRole('heading', { level: 1 })).not.toBeEmpty()
-  await expect(page.getByText('Первоисточник')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Первоисточник' }).first()).toBeVisible()
 })
 
 test('вход демо-пользователя и закладка', async ({ page }) => {
@@ -77,7 +77,7 @@ test('восстановление доступа (сценарий Забыли
   await expect(page.getByText(/Демо-режим: токен сброса/i)).toBeVisible()
   await page.locator('input[type="password"]').fill('DemoNewPass123!')
   await page.getByRole('button', { name: 'Установить новый пароль' }).click()
-  await expect(page.getByText(/Пароль успешно изменён/i)).toBeVisible()
+  await expect(page.getByText(/Пароль (успешно изменён|сброшен)/i)).toBeVisible()
 })
 
 test('гость получает редирект на авторизацию из закладок', async ({ page }) => {

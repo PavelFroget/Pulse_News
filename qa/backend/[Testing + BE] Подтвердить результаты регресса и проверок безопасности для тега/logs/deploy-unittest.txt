@@ -1,0 +1,32 @@
+$ python -m unittest discover -s deploy/yandex-cloud -v
+::warning::Yandex Cloud rejected Lockbox references from the service account; passing the same values as environment variables
+
+test_cli_does_not_forward_a_stale_token_variable (test_release.DeployCliTests.test_cli_does_not_forward_a_stale_token_variable) ... ok
+test_cli_failure_is_reported (test_release.DeployCliTests.test_cli_failure_is_reported) ... ok
+test_cli_failure_keeps_the_rpc_message (test_release.DeployCliTests.test_cli_failure_keeps_the_rpc_message) ... ok
+test_cli_gets_secrets_resources_and_token (test_release.DeployCliTests.test_cli_gets_secrets_resources_and_token) ... ok
+test_missing_cli_has_an_actionable_error (test_release.DeployCliTests.test_missing_cli_has_an_actionable_error) ... ok
+test_permission_denied_falls_back_to_lockbox_values (test_release.DeployCliTests.test_permission_denied_falls_back_to_lockbox_values) ... ok
+test_docker_desktop_plugins_and_context_are_preserved_without_credentials (test_release.DockerTests.test_docker_desktop_plugins_and_context_are_preserved_without_credentials) ... ok
+test_deploy_uses_the_cloud_cli (test_release.OperationTests.test_deploy_uses_the_cloud_cli) ... ok
+test_wait_recovers_from_temporary_polling_error (test_release.OperationTests.test_wait_recovers_from_temporary_polling_error) ... ok
+test_wait_reports_operation_id_on_timeout (test_release.OperationTests.test_wait_reports_operation_id_on_timeout) ... ok
+test_failed_rollback_is_not_reported_as_restored (test_release.ReleaseTests.test_failed_rollback_is_not_reported_as_restored) ... unhealthy; restoring previous revision old
+ok
+test_failed_smoke_restores_previous_revision (test_release.ReleaseTests.test_failed_smoke_restores_previous_revision) ... unhealthy; restoring previous revision old
+ok
+test_first_failed_release_does_not_attempt_rollback (test_release.ReleaseTests.test_first_failed_release_does_not_attempt_rollback) ... ok
+test_image_digest_is_part_of_release_identity (test_release.ReleaseTests.test_image_digest_is_part_of_release_identity) ... ok
+test_manual_rollback_refuses_revision_from_other_container (test_release.ReleaseTests.test_manual_rollback_refuses_revision_from_other_container) ... ok
+test_manual_rollback_verifies_revision (test_release.ReleaseTests.test_manual_rollback_verifies_revision) ... ok
+test_success_and_idempotent_retry (test_release.ReleaseTests.test_success_and_idempotent_retry) ... ok
+test_unknown_cloud_operation_does_not_race_or_claim_a_rollback (test_release.ReleaseTests.test_unknown_cloud_operation_does_not_race_or_claim_a_rollback) ... ok
+test_html_fallback_is_not_a_valid_asset (test_release.SiteTests.test_html_fallback_is_not_a_valid_asset) ... ok
+test_site_loads_html_and_both_assets (test_release.SiteTests.test_site_loads_html_and_both_assets) ... ok
+
+----------------------------------------------------------------------
+Ran 20 tests in 0.025s
+
+OK
+
+[exit code: 0]
