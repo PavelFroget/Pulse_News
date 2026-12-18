@@ -121,7 +121,7 @@ export default function Navbar() {
     <header className="sticky top-0 z-40 border-b border-line2 bg-canvas/95 backdrop-blur-sm">
       <Ticker />
 
-      <div className="container-page flex h-16 items-center gap-4">
+      <div className="container-page flex h-16 items-center gap-2 sm:gap-3 xl:gap-4">
         <Link to="/" className="group flex shrink-0 items-center gap-2.5" aria-label="PulseNews — на главную">
           <span className="grid h-9 w-9 place-items-center border border-acid bg-acid text-black transition group-hover:animate-flicker">
             <Pulse className="h-5 w-5" strokeWidth={2.2} />
@@ -134,13 +134,13 @@ export default function Navbar() {
           </span>
         </Link>
 
-        <form onSubmit={submitSearch} className="relative hidden flex-1 md:block">
+        <form onSubmit={submitSearch} className="relative hidden min-w-0 flex-1 md:block lg:max-w-xs xl:max-w-md">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-acid" />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="поиск по сигналу…"
-            className="input h-10 pl-9 pr-16 text-xs"
+            className="input h-10 pl-9 pr-14 text-xs"
             aria-label="Поиск по новостям"
           />
           <button
@@ -151,41 +151,40 @@ export default function Navbar() {
           </button>
         </form>
 
-        <nav className="ml-auto hidden items-center gap-1 lg:flex">
+        <nav className="ml-auto hidden shrink-0 items-center gap-1 lg:flex">
           <NavLink to="/" end className={navClass}>
-            <span aria-hidden="true" className="mr-1 text-acid/70">/</span>Лента
+            <span aria-hidden="true" className="text-acid/70">/</span>
+            <span>Лента</span>
           </NavLink>
           <NavLink to="/premium" className={navClass}>
-            <span className="inline-flex items-center gap-1.5">
-              <Sparkles className="h-3.5 w-3.5" /> Premium
-            </span>
+            <Sparkles className="h-3.5 w-3.5 shrink-0" />
+            <span>Premium</span>
           </NavLink>
           {user && (
             <NavLink to="/bookmarks" className={navClass}>
-              Избранное
+              <span>Избранное</span>
             </NavLink>
           )}
           {user && (
             <NavLink to="/history" className={navClass}>
-              История
+              <span>История</span>
             </NavLink>
           )}
           {role === 'admin' && (
             <NavLink to="/admin" className={navClass}>
-              <span className="inline-flex items-center gap-1.5">
-                <Shield className="h-3.5 w-3.5" /> Админка
-              </span>
+              <Shield className="h-3.5 w-3.5 shrink-0" />
+              <span>Админка</span>
             </NavLink>
           )}
         </nav>
 
-        <div className="ml-auto flex items-center gap-2 lg:ml-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-2">
           {user ? (
             <div className="relative" ref={profileRef}>
               <button
                 type="button"
                 onClick={() => setProfileOpen((value) => !value)}
-                className="flex items-center gap-2 border border-line2 bg-panel px-2 py-1.5 text-left transition hover:border-acid"
+                className="flex h-10 items-center gap-2 border border-line2 bg-panel px-2.5 text-left transition hover:border-acid"
                 aria-expanded={profileOpen}
               >
                 {/* User Avatar preview in Navbar */}
@@ -193,20 +192,20 @@ export default function Navbar() {
                   <img
                     src={avatar}
                     alt="Аватарка"
-                    className="h-7 w-7 border border-acid/50 object-cover"
+                    className="h-7 w-7 shrink-0 border border-acid/50 object-cover"
                   />
                 ) : (
-                  <span className="grid h-7 w-7 place-items-center border border-acid/50 bg-acid/10 text-acid font-bold text-xs">
+                  <span className="grid h-7 w-7 shrink-0 place-items-center border border-acid/50 bg-acid/10 text-acid font-bold text-xs">
                     {role === 'admin' ? <Shield className="h-3.5 w-3.5" /> : (user.email?.[0] || 'U').toUpperCase()}
                   </span>
                 )}
-                <span className="hidden max-w-[140px] sm:block">
-                  <span className="block truncate font-mono text-[11px] font-semibold text-ink">{user.email}</span>
-                  <span className="block font-mono text-[9px] uppercase tracking-[0.2em] text-dim">
+                <span className="hidden min-w-0 max-w-[120px] sm:block xl:max-w-[150px]">
+                  <span className="block truncate font-mono text-[11px] font-semibold leading-tight text-ink">{user.email}</span>
+                  <span className="block truncate font-mono text-[9px] uppercase leading-tight tracking-[0.18em] text-dim">
                     [{roleTags[role] || role}] {roleLabels[role] || role}
                   </span>
                 </span>
-                <ChevronDown className="h-3.5 w-3.5 text-dim" />
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-dim" />
               </button>
 
               {profileOpen && (
@@ -263,7 +262,7 @@ export default function Navbar() {
               )}
             </div>
           ) : (
-            <Link to="/auth" className="btn-primary btn-sm sm:px-4 sm:py-2.5 sm:text-xs">
+            <Link to="/auth" className="btn-primary btn-sm h-9 whitespace-nowrap sm:px-4 sm:text-xs">
               Войти <span aria-hidden="true">→</span>
             </Link>
           )}
@@ -271,7 +270,7 @@ export default function Navbar() {
           <button
             type="button"
             onClick={() => setMenuOpen((value) => !value)}
-            className="btn-ghost px-2 lg:hidden"
+            className="btn-ghost h-9 w-9 shrink-0 px-0 lg:hidden"
             aria-label="Открыть меню"
           >
             {menuOpen ? <Close className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -294,36 +293,43 @@ export default function Navbar() {
 
           <nav className="grid gap-1">
             <NavLink to="/" end className={navClass}>
-              <span aria-hidden="true" className="mr-1 text-acid/70">&gt;&gt;</span>Главная
+              <span aria-hidden="true" className="text-acid/70">&gt;&gt;</span>
+              <span>Главная</span>
             </NavLink>
             <NavLink to="/premium" className={navClass}>
-              <Sparkles className="h-3.5 w-3.5 text-acid mr-1 inline" /> Premium
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-acid" />
+              <span>Premium</span>
             </NavLink>
             <a
               href="#feed"
               onClick={() => setMenuOpen(false)}
-              className="nav-link flex items-center gap-2"
+              className="nav-link"
             >
-              <Sliders className="h-3.5 w-3.5 text-acid" /> Фильтры
+              <Sliders className="h-3.5 w-3.5 shrink-0 text-acid" />
+              <span>Фильтры</span>
             </a>
             {user && (
               <NavLink to="/bookmarks" className={navClass}>
-                <Bookmark className="h-3.5 w-3.5 text-acid mr-1 inline" /> Избранное
+                <Bookmark className="h-3.5 w-3.5 shrink-0 text-acid" />
+                <span>Избранное</span>
               </NavLink>
             )}
             {user && (
               <NavLink to="/history" className={navClass}>
-                <Chart className="h-3.5 w-3.5 text-acid mr-1 inline" /> История
+                <Chart className="h-3.5 w-3.5 shrink-0 text-acid" />
+                <span>История</span>
               </NavLink>
             )}
             {user && (
               <NavLink to="/profile" className={navClass}>
-                <UserIcon className="h-3.5 w-3.5 text-acid mr-1 inline" /> Личный кабинет
+                <UserIcon className="h-3.5 w-3.5 shrink-0 text-acid" />
+                <span>Личный кабинет</span>
               </NavLink>
             )}
             {role === 'admin' && (
               <NavLink to="/admin" className={navClass}>
-                <Shield className="h-3.5 w-3.5 text-acid mr-1 inline" /> Админ-панель
+                <Shield className="h-3.5 w-3.5 shrink-0 text-acid" />
+                <span>Админ-панель</span>
               </NavLink>
             )}
             {!user && (
