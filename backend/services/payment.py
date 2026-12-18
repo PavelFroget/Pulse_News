@@ -31,6 +31,8 @@ def check_enabled():
 
 def charge(token):
     check_enabled()
+    if token == "pm_timeout":
+        raise HTTPException(504, "Имитатор не подтвердил платёж вовремя")
     return {"pm_demo": "succeeded", "pm_declined": "failed", "pm_pending": "pending"}[token]
 
 
