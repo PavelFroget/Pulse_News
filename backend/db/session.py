@@ -8,6 +8,7 @@ from sqlalchemy.exc import DBAPIError, OperationalError, TimeoutError as PoolTim
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from backend.app.alerts import emit_alert
 from backend.app.config import settings
 
 
@@ -50,11 +51,12 @@ def build_engine():
     engine = create_engine(url, **options)
     retry_after = 0.0
     delay = settings.RECONNECT_BACKOFF
+    degraded = False
     lock = Lock()
 
     @event.listens_for(engine, "do_connect")
     def connect(dialect, record, args, kwargs):
-        nonlocal retry_after, delay
+        nonlocal retry_after, delay, degraded
         with lock:
             if monotonic() < retry_after:
                 raise DatabaseUnavailable()
@@ -63,7 +65,13 @@ def build_engine():
             except dialect.loaded_dbapi.Error:
                 retry_after = monotonic() + delay
                 delay = min(delay * 2, 30)
+                if not degraded:
+                    degraded = True
+                    emit_alert("database.unavailable", reason="connect_failed")
                 raise DatabaseUnavailable() from None
+            if degraded:
+                degraded = False
+                emit_alert("database.recovered", reason="connection_restored")
             retry_after = 0.0
             delay = settings.RECONNECT_BACKOFF
             return connection

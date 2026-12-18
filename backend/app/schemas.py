@@ -415,6 +415,8 @@ class MLAnalyzeResponse(BaseModel):
     is_explicit: bool
     estimated_read_time_min: int
     published_at: datetime
+    status: str = "ok"
+    is_fallback: bool = False
 
 
 # ---------------- Preferences ----------------

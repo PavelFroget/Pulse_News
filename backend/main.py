@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend.api import admin, ads, auth, bookmarks, categories, health, languages, ml, news, parser, regions, sources, subscriptions, tags, users
+from backend.app.alerts import emit_alert
 from backend.app.config import settings
 from backend.app.frontend import install_frontend
 from backend.db import database
@@ -146,6 +147,8 @@ async def security_headers(request: Request, call_next):
     # Swagger UI on /api/docs needs its CDN assets, so the SPA policy covers only the site.
     if content_type.startswith("text/html") and not request.url.path.startswith(settings.API_PREFIX):
         response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+    if request.url.path == settings.API_PREFIX + "/health" and response.status_code == 200:
+        request.app.state.db_alert_latched = False
     return response
 
 for router in (
@@ -216,6 +219,10 @@ async def database_error(request: Request, error: Exception):
             return JSONResponse({"detail": "Resource conflict"}, status_code=409)
     if is_unavailable(error):
         logger.warning("Database unavailable (%s)", type(error).__name__)
+        if not getattr(request.app.state, "db_alert_latched", False):
+            request.app.state.db_alert_latched = True
+            route = getattr(request.scope.get("route"), "path", "<unmatched>")
+            emit_alert("database.unavailable", reason=type(error).__name__, route=route)
         if request.scope.get("endpoint") is health.check_health:
             return JSONResponse({"db": "down"}, status_code=503)
         return JSONResponse({"detail": "База данных временно недоступна"}, status_code=503)
