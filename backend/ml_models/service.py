@@ -12,6 +12,8 @@ from collections import Counter
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
+from backend.app.alerts import emit_alert
+
 logger = logging.getLogger("pulsenews.ml")
 
 MODEL_VERSION = "heuristic-mvp-1.0"
@@ -55,8 +57,10 @@ class MLCircuitBreaker:
     def record_success(self) -> None:
         with self.lock:
             self.total_calls += 1
-            if self.state != "CLOSED":
+            recovered = self.state != "CLOSED"
+            if recovered:
                 logger.info("ML Circuit Breaker recovered to CLOSED (healthy)")
+                emit_alert("ml.recovered", count=self.failure_count)
             self.state = "CLOSED"
             self.failure_count = 0
             self.last_error = ""
@@ -68,10 +72,12 @@ class MLCircuitBreaker:
             self.failure_count += 1
             self.last_failure_time = time.time()
             self.last_error = str(error)
+            # Log only the error class for exceptions to avoid leaking input text/PII.
+            reason = type(error).__name__ if isinstance(error, BaseException) else "failure"
             logger.warning(
                 "ML execution failed (#%d): %s",
                 self.failure_count,
-                error,
+                reason,
             )
             if self.failure_count >= self.failure_threshold:
                 if self.state != "OPEN":
@@ -79,6 +85,10 @@ class MLCircuitBreaker:
                         "ML Circuit Breaker tripped to OPEN: %d consecutive failures. Fallback enabled for %.1fs.",
                         self.failure_count,
                         self.recovery_timeout,
+                    )
+                    emit_alert(
+                        "ml.degraded", reason="circuit_open",
+                        failures=self.failure_count, recovery_timeout_s=self.recovery_timeout,
                     )
                 self.state = "OPEN"
 
@@ -88,7 +98,8 @@ class MLCircuitBreaker:
             self.state = "OPEN"
             self.last_failure_time = time.time()
             self.last_error = reason
-            logger.warning("ML Circuit Breaker manually tripped to OPEN: %s", reason)
+            logger.warning("ML Circuit Breaker manually tripped to OPEN")
+            emit_alert("ml.degraded", reason="manual_trip")
 
     def reset(self) -> None:
         with self.lock:

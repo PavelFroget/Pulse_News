@@ -9,6 +9,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from backend.app.alerts import emit_alert
 from backend.app.config import settings
 from backend.app.net_guard import UnsafeUrl, ensure_public_url
 from backend.db.database import SessionLocal
@@ -110,6 +111,7 @@ def _fingerprint(
         raise
     except Exception as error:
         logger.warning("Text deduplication failed (%s); using URL identity only", type(error).__name__)
+        emit_alert("ml.degraded", reason="dedup_fallback")
         return None, None
 
 
