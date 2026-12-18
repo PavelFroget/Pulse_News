@@ -40,8 +40,10 @@ export default function Layout() {
           <Outlet />
         </main>
         {showAds && (
-          <div className="px-4 pt-6 min-[1600px]:pl-0 min-[1600px]:pr-8">
-            <AdSlot position="side" />
+          <div className="container-page pt-6 min-[1600px]:mx-0 min-[1600px]:max-w-none min-[1600px]:pl-0 min-[1600px]:pr-8">
+            <div className="min-[1600px]:sticky min-[1600px]:top-24">
+              <AdSlot position="side" />
+            </div>
           </div>
         )}
       </div>
