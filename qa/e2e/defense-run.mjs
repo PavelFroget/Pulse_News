@@ -1,10 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 
 const args = process.argv.slice(2)
 const outIndex = args.indexOf('--out')
-const outDir = path.resolve(outIndex >= 0 ? args[outIndex + 1] : '../../info/defense-day')
+const defaultOutDir = fileURLToPath(new URL('../../info/defense-day', import.meta.url))
+const outDir = path.resolve(outIndex >= 0 ? args[outIndex + 1] : defaultOutDir)
 const base = (process.env.BASE_URL || 'http://127.0.0.1:5173').replace(/\/$/, '')
 const screenshotsDir = path.join(outDir, 'screenshots')
 const videoDir = path.join(outDir, '.video-tmp')
