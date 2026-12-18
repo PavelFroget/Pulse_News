@@ -22,7 +22,17 @@ export default function HistoryPage() {
   useEffect(load, [])
 
   return (
-    <div className="container-page py-8">
+    <div className="container-page py-8 [overflow-wrap:anywhere]
+      [&_.tech]:text-base [&_.tech]:tracking-normal [&_.tech-acid]:text-base
+      [&_.text-xs]:text-lg [&_.btn]:text-base [&_.btn]:tracking-normal
+      [&_.badge-brand]:text-base [&_.badge-brand]:tracking-normal
+      [&_article]:flex-col [&_article>div:first-child]:h-40 [&_article>div:first-child]:w-full
+      [&_article_h3]:text-2xl [&_article_h3]:leading-tight [&_article_p]:leading-relaxed
+      [&_article_.font-mono]:text-base [&_article_p.font-mono]:text-lg
+      [&_article_.chip]:max-w-full [&_article_.chip]:text-base [&_article_.chip]:py-1
+      [&_article_.badge-amber]:text-base [&_article_.badge-amber]:tracking-normal
+      [&_article_.border-t]:flex-wrap [&_article_.border-t]:gap-3
+      [&_article_.border-t>div]:flex-wrap [&_article_button]:p-2.5">
       <PageHeader
         eyebrow="Журнал активности"
         title="История чтения"
@@ -37,7 +47,7 @@ export default function HistoryPage() {
 
       <div className="mt-6">
         {loading ? (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
             {[0, 1, 2, 3, 4, 5].map((index) => (
               <div key={index} className="skeleton h-56" />
             ))}
@@ -49,7 +59,7 @@ export default function HistoryPage() {
             action={<Link to="/" className="btn-primary">Перейти в ленту</Link>}
           />
         ) : (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
             {items.map((news) => (
               <NewsCard key={news.id} news={news} />
             ))}
@@ -58,7 +68,7 @@ export default function HistoryPage() {
       </div>
 
       {items.length > 0 && (
-        <div className="tech mt-8 flex items-center justify-center gap-2">
+        <div className="tech mt-8 flex items-center text-center justify-center gap-2">
           <Clock className="h-4 w-4 text-acid" /> история синхронизирована с аккаунтом
         </div>
       )}
