@@ -1,0 +1,87 @@
+{
+  "started_at_utc": "2026-12-18T20:04:49.845Z",
+  "finished_at_utc": "2026-12-18T20:05:05.629Z",
+  "base_url": "http://127.0.0.1:5173",
+  "browser": "msedge (msedge)",
+  "ok": true,
+  "failure": null,
+  "accounts": [
+    {
+      "role": "user",
+      "email": "user@pulsenews.local",
+      "login": "passed"
+    },
+    {
+      "role": "premium",
+      "email": "premium@pulsenews.local",
+      "login": "passed"
+    },
+    {
+      "role": "admin",
+      "email": "admin@pulsenews.local",
+      "login": "passed"
+    }
+  ],
+  "steps": [
+    {
+      "name": "Гость: главная страница, hero, вкладки, лента и фильтры",
+      "status": "passed",
+      "duration_ms": 3126
+    },
+    {
+      "name": "Гость: страница новости",
+      "status": "passed",
+      "duration_ms": 1200
+    },
+    {
+      "name": "Тестовый аккаунт «Пользователь»: вход, почта и роль видны",
+      "status": "passed",
+      "duration_ms": 1593
+    },
+    {
+      "name": "Пользователь: добавить новость в закладки",
+      "status": "passed",
+      "duration_ms": 551
+    },
+    {
+      "name": "Пользователь: раздел «Избранное» содержит сохранённую новость",
+      "status": "passed",
+      "duration_ms": 1072
+    },
+    {
+      "name": "Пользователь: профиль и сохранение интересов",
+      "status": "passed",
+      "duration_ms": 1566
+    },
+    {
+      "name": "Аккаунт «Premium»: вход и страница премиум-подписки",
+      "status": "passed",
+      "duration_ms": 2437
+    },
+    {
+      "name": "Тестовый аккаунт «Админ»: вход и панель управления",
+      "status": "passed",
+      "duration_ms": 2468
+    },
+    {
+      "name": "Гость: редирект из «Избранного» на авторизацию",
+      "status": "passed",
+      "duration_ms": 767
+    }
+  ],
+  "screenshots": [
+    "screenshots/01-home-guest.png",
+    "screenshots/02-news-detail.png",
+    "screenshots/03-user-home.png",
+    "screenshots/04-bookmarks.png",
+    "screenshots/05-profile-saved.png",
+    "screenshots/06-premium-home.png",
+    "screenshots/07-premium-page.png",
+    "screenshots/08-admin-home.png",
+    "screenshots/09-admin-panel.png",
+    "screenshots/10-guest-redirect.png"
+  ],
+  "video": "defense-run.webm",
+  "responses_5xx": [],
+  "page_errors": []
+}
