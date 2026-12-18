@@ -2,7 +2,7 @@
 import logging
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func
@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session
 from backend.app.config import settings
 from backend.app.net_guard import UnsafeUrl, ensure_public_url
 from backend.db.database import SessionLocal
-from backend.db.models import Category, Language, News, NewsFingerprint, Region, Source, Tag
+from backend.db.models import (
+    Category, Language, News, NewsFingerprint, Region, Source, Tag, TelegramPostEvent,
+)
 from backend.db.session import DatabaseUnavailable
 from backend.ml_models import dedup
 from backend.ml_models.service import analyze
@@ -21,6 +23,33 @@ from backend.parsers.telegram_parser import extract_channel_handle, parse_telegr
 from backend.parsers.web_parser import enrich_draft_if_needed, parse_web_source_detailed
 
 logger = logging.getLogger("pulsenews.runner")
+
+TELEGRAM_AUTH_ERROR_LIMIT = 5
+TELEGRAM_GAP_TTL = timedelta(hours=24)
+
+
+def telegram_access_method() -> str:
+    """Record which access path was used to register/parse a Telegram channel."""
+    if settings.TELEGRAM_SESSION and settings.TELEGRAM_API_ID and settings.TELEGRAM_API_HASH:
+        return "mtproto"
+    return "preview"
+
+
+_telegram_access_method = telegram_access_method
+
+
+def _missing_post_ids(post_ids: set[int], limit: int = 100, cutoff: int = 0) -> list[int]:
+    """Find absent Telegram message IDs between known posts, bounded for one poll."""
+    missing: list[int] = []
+    ordered = sorted(post_ids)
+    for left, right in zip(ordered, ordered[1:]):
+        if right > left + 1:
+            start = max(left + 1, cutoff + 1)
+            if start < right:
+                missing.extend(range(start, min(right, start + limit - len(missing))))
+        if len(missing) >= limit:
+            break
+    return missing
 
 
 def _get_or_create_category(db: Session, name: str) -> Category:
@@ -149,6 +178,9 @@ def _process_draft(
     language = db.query(Language).filter(Language.code == analysis["language"]).first()
     category = _get_or_create_category(db, analysis["category"])
     region = _get_or_create_region(db, analysis["region"])
+    raw_message_ref = (
+        f"telegram:{external_id}" if telegram and external_id else draft.get("raw_message_ref")
+    )
 
     news = News(
         source_id=source.id,
@@ -166,6 +198,7 @@ def _process_draft(
         is_explicit=analysis["is_explicit"],
         clickbait_score=analysis["clickbait_score"],
         external_message_id=external_id,
+        raw_message_ref=raw_message_ref,
         telegram_metadata=draft.get("telegram_metadata") if source.type == "telegram" else None,
         quality_score=source.source_quality_score,
     )
@@ -179,6 +212,25 @@ def _process_draft(
             db.flush()
             if vector is not None:
                 db.add(NewsFingerprint(news_id=news.id, vector=vector))
+            if telegram and raw_message_ref:
+                db.add(TelegramPostEvent(
+                    event_type="telegram.post.created",
+                    source_id=source.id,
+                    news_id=news.id,
+                    raw_message_ref=raw_message_ref,
+                    payload={
+                        "news_id": news.id,
+                        "source_id": source.id,
+                        "external_message_id": external_id,
+                        "raw_message_ref": raw_message_ref,
+                        "original_url": url,
+                        "published_at": str(published_at),
+                    },
+                ))
+                logger.info(
+                    "Published event telegram.post.created news_id=%s source_id=%s raw_message_ref=%s",
+                    news.id, source.id, raw_message_ref,
+                )
     except IntegrityError:
         existing = _exact_duplicate(db, url, key, telegram_id)
         if existing is None:
@@ -193,7 +245,9 @@ def save_draft(db: Session, source: Source, draft: Dict) -> Optional[News]:
     return result.news if result is not None and not result.duplicate else None
 
 
-def _telegram_source(db: Session, source: Source, limit: int | None) -> tuple[list[dict], dict, list[int]]:
+def _telegram_source(
+    db: Session, source: Source, limit: int | None, *, persist: bool = True,
+) -> tuple[list[dict], dict, list[int]]:
     target = source.telegram_channel_id or source.url
     handle = extract_channel_handle(target)
     known: dict[int, list[int]] = {}
@@ -208,9 +262,68 @@ def _telegram_source(db: Session, source: Source, limit: int | None) -> tuple[li
                 since_id = max(since_id, post_id)
                 if status != "deleted":
                     known.setdefault(post_id, []).append(news_id)
-    drafts, meta = parse_telegram_detailed(
-        target, use_api=True, since_id=since_id, known_post_ids=set(known), limit=limit,
-    )
+
+    now = datetime.utcnow()
+    cutoff = source.gap_cutoff_id or 0
+    pending = set(source.pending_gap_ids or [])
+    if source.gap_started_at is not None and now - source.gap_started_at >= TELEGRAM_GAP_TTL:
+        if pending:
+            logger.warning(
+                "ALERT Telegram sequence gap closed after 24h: source_id=%s missing=%d",
+                source.id, len(pending),
+            )
+        pending.clear()
+        cutoff = max([cutoff, *known.keys()]) if known else cutoff
+        if persist:
+            source.gap_started_at = None
+            source.pending_gap_ids = None
+            source.gap_cutoff_id = cutoff
+    pending.update(_missing_post_ids(set(known), cutoff=cutoff))
+    if pending and source.gap_started_at is None:
+        if persist:
+            source.gap_started_at = now
+    if pending and persist:
+        source.pending_gap_ids = sorted(pending)
+        db.flush()
+
+    options: dict[str, Any] = {
+        "use_api": True, "since_id": since_id, "known_post_ids": set(known), "limit": limit,
+    }
+    if pending:
+        options["gap_ids"] = sorted(pending)
+    drafts, meta = parse_telegram_detailed(target, **options)
+
+    filled = set(meta.get("filled_gap_ids") or [])
+    if filled:
+        pending.difference_update(filled)
+    all_ids = set(known)
+    for draft in drafts:
+        post_id = telegram_message_id(draft.get("external_message_id"), handle)
+        if post_id is not None:
+            all_ids.add(post_id)
+    recomputed = set(_missing_post_ids(all_ids, cutoff=cutoff))
+    new_gaps = recomputed - pending
+    pending.update(recomputed)
+    if new_gaps and source.gap_started_at is None:
+        logger.warning(
+            "Telegram sequence gap detected: source_id=%s missing=%d; closing within 24h",
+            source.id, len(pending),
+        )
+        if persist:
+            source.gap_started_at = now
+    if pending:
+        if persist:
+            source.pending_gap_ids = sorted(pending)
+            db.flush()
+    elif source.gap_started_at is not None:
+        if persist:
+            source.gap_started_at = None
+            source.pending_gap_ids = None
+            db.flush()
+    if "provider" in meta and not meta.get("error"):
+        meta["access_method"] = telegram_access_method()
+        meta["pending_gap_count"] = len(pending)
+
     deleted_posts = meta.get("deleted_post_ids", []) if meta.get("provider") == "mtproto" else []
     deleted_ids = [news_id for post_id in deleted_posts for news_id in known.get(post_id, [])]
     return drafts, meta, deleted_ids
@@ -249,6 +362,14 @@ def parse_source(
 ) -> Dict[str, Any]:
     """Parses a single registered source."""
     deleted_ids: list[int] = []
+    if source.type == "telegram" and source.retry_after_at and source.retry_after_at > datetime.utcnow():
+        remaining = int((source.retry_after_at - datetime.utcnow()).total_seconds()) + 1
+        logger.info("Skipping telegram source %s until FloodWait backoff ends (retry_after=%ds)", source.id, remaining)
+        return {
+            "source_id": source.id, "source": source.name, "type": source.type, "skipped": True,
+            "reason": "Ожидание после FloodWait", "retry_after": remaining,
+            "fetched": 0, "created": 0, "duplicates": 0, "items": [],
+        }
     if source.type == "telegram":
         if not (allow_telegram or settings.ENABLE_TELEGRAM_PARSING):
             logger.info("Skipping telegram source %s: telegram parsing is disabled", source.name)
@@ -263,12 +384,43 @@ def parse_source(
                 "duplicates": 0,
                 "items": [],
             }
-        drafts, meta, deleted_ids = _telegram_source(db, source, limit)
+        drafts, meta, deleted_ids = _telegram_source(db, source, limit, persist=not dry_run)
     elif web_parser is not None:
         drafts, meta = web_parser.parse(source.url, source_id=source.id, limit=limit), {}
     else:
         drafts, meta = parse_web_source_detailed(source.url, source.type)
     if meta.get("error"):
+        if source.type == "telegram" and meta.get("retry_after"):
+            retry_after = max(1, int(meta["retry_after"]))
+            if not dry_run:
+                source.retry_after_at = datetime.utcnow() + timedelta(seconds=retry_after)
+                db.flush()
+            logger.warning(
+                "Telegram FloodWait backoff: source_id=%s retry_after=%ds", source.id, retry_after,
+            )
+            return {"source_id": source.id, "source": source.name, "type": source.type,
+                    "error": meta["error"], "retry_after": retry_after,
+                    "fetched": 0, "created": 0, "duplicates": 0, "items": []}
+        if source.type == "telegram" and meta.get("auth_error"):
+            count = (source.auth_error_count or 0) + 1
+            if not dry_run:
+                source.auth_error_count = count
+                if count >= TELEGRAM_AUTH_ERROR_LIMIT:
+                    source.status = "suspended"
+                    logger.error(
+                        "ALERT telegram source suspended after %d authorization errors: source_id=%s",
+                        count, source.id,
+                    )
+                else:
+                    logger.warning(
+                        "Telegram authorization error %d/%d: source_id=%s",
+                        count, TELEGRAM_AUTH_ERROR_LIMIT, source.id,
+                    )
+                db.flush()
+            return {"source_id": source.id, "source": source.name, "type": source.type,
+                    "error": meta["error"], "auth_error": True, "auth_error_count": count,
+                    "suspended": count >= TELEGRAM_AUTH_ERROR_LIMIT,
+                    "fetched": 0, "created": 0, "duplicates": 0, "items": []}
         # Leave a Telegram source eligible for the next poll after a temporary API failure.
         if not dry_run and source.type != "telegram":
             source.status = "error"
@@ -310,7 +462,10 @@ def parse_source(
 
     if not dry_run:
         source.last_parsed_at = datetime.utcnow()
-        source.status = "active"
+        if source.status != "suspended":
+            source.status = "active"
+        source.auth_error_count = 0
+        source.retry_after_at = None
         db.flush()
 
     return {
@@ -322,6 +477,7 @@ def parse_source(
         "duplicates": duplicates,
         "deleted": deleted,
         "items": saved_items,
+        "pending_gap_count": meta.get("pending_gap_count", 0) if source.type == "telegram" else 0,
     }
 
 
@@ -547,6 +703,7 @@ def test_parse_url(
                     parse_frequency=60,
                     status="active",
                     legal_consent_flag=True,
+                    access_method=telegram_access_method() if detected_type == "telegram" else "scraper",
                 )
                 session.add(source)
                 session.flush()
@@ -585,6 +742,7 @@ def test_parse_url(
                 "status": result.status,
                 "saved_news_id": result.news.id if result.news is not None else None,
                 "is_duplicate": result.duplicate,
+                "raw_message_ref": result.news.raw_message_ref if result.news is not None else None,
                 "telegram_metadata": draft.get("telegram_metadata"),
             })
 
