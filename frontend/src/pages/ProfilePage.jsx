@@ -23,16 +23,16 @@ const AVATAR_PRESETS = [
 
 function SectionCard({ code, title, hint, aside, children }) {
   return (
-    <section className="card p-4 sm:p-6">
+    <section className="card min-w-0 p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="tech-acid">{code}</p>
-          <h2 className="mt-1.5 font-display text-2xl font-bold uppercase tracking-tight text-ink">{title}</h2>
-          {hint && <p className="mt-1.5 font-mono text-base leading-6 text-fog">{hint}</p>}
+        <div className="min-w-0 flex-1">
+          <p className="tech-acid break-words">{code}</p>
+          <h2 className="mt-1.5 font-display text-xl font-bold uppercase tracking-tight text-ink sm:text-2xl">{title}</h2>
+          {hint && <p className="mt-1.5 font-mono text-sm leading-6 text-fog sm:text-base">{hint}</p>}
         </div>
         {aside}
       </div>
-      <div className="mt-5">{children}</div>
+      <div className="mt-5 min-w-0">{children}</div>
     </section>
   )
 }
@@ -271,28 +271,28 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="container-page py-8 [overflow-wrap:anywhere] [&_.input]:text-lg [&_.label]:text-base [&_.btn]:max-w-full [&_.btn]:tracking-normal [&_.btn]:text-base [&_dl>div]:flex-wrap [&_dl]:text-base [&_.premium-profile-summary_.text-fog]:text-lg">
+    <div className="container-page py-6 sm:py-8 [overflow-wrap:anywhere] [&_.input]:text-base sm:[&_.input]:text-lg [&_.label]:text-sm sm:[&_.label]:text-base [&_.btn]:max-w-full [&_.btn]:whitespace-normal [&_.btn]:text-center [&_.btn]:tracking-normal [&_.btn]:text-sm sm:[&_.btn]:text-base [&_dl>div]:flex-wrap [&_dl]:text-base [&_.premium-profile-summary_.text-fog]:text-base sm:[&_.premium-profile-summary_.text-fog]:text-lg">
       {/* Page header with link back to feed */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line2 pb-5">
-        <div>
+        <div className="min-w-0">
           <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.24em] text-acid">
-            <UserIcon className="h-4 w-4" /> личный кабинет
+            <UserIcon className="h-4 w-4 shrink-0" /> личный кабинет
           </div>
-          <h1 className="mt-1 font-display text-4xl font-bold uppercase tracking-tight text-ink">
+          <h1 className="mt-1 font-display text-3xl font-bold uppercase tracking-tight text-ink sm:text-4xl">
             Профиль и настройки
           </h1>
-          <p className="mt-1 font-mono text-lg text-fog">
+          <p className="mt-1 font-mono text-base text-fog sm:text-lg">
             Управление параметрами аккаунта, любимыми тегами и настройками ленты.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link to="/" className="btn-secondary btn-sm">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <Link to="/" className="btn-secondary btn-sm flex-1 sm:flex-initial">
             <span aria-hidden="true">&lt;&lt;</span> Вернуться на главную
           </Link>
           <button
             type="button"
             onClick={() => setConfirmLogoutOpen(true)}
-            className="btn-danger btn-sm"
+            className="btn-danger btn-sm flex-1 sm:flex-initial"
           >
             Выйти из аккаунта
           </button>
@@ -308,7 +308,7 @@ export default function ProfilePage() {
       {/* Main 2-column layout: Left Content, Right User Card */}
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
         {/* ================= LEFT CONTENT AREA ================= */}
-        <div>
+        <div className="min-w-0">
           <div className="space-y-6">
             {/* Смена почты */}
             <SectionCard
@@ -409,7 +409,7 @@ export default function ProfilePage() {
                     disabled={saving === 'favorite_tags'}
                     aria-pressed={selectedTags.has(tag.id)}
                     onClick={() => toggle('favorite_tags', tag.id)}
-                    className={`chip max-w-full py-2 text-base [overflow-wrap:anywhere] ${selectedTags.has(tag.id) ? 'chip-active' : ''}`}
+                    className={`chip max-w-full whitespace-normal py-2 text-left text-base [overflow-wrap:anywhere] ${selectedTags.has(tag.id) ? 'chip-active' : ''}`}
                   >
                     {selectedTags.has(tag.id) && <Check className="h-3 w-3" />}
                     #{tag.name}
@@ -429,13 +429,13 @@ export default function ProfilePage() {
                 {catalogs.sources.map((source) => (
                   <label
                     key={source.id}
-                    className={`flex cursor-pointer items-center justify-between gap-3 border px-4 py-3 transition ${
+                    className={`flex min-w-0 cursor-pointer items-center justify-between gap-3 border px-3 py-3 transition sm:px-4 ${
                       muted.has(source.id) ? 'border-danger/60 bg-rose-50' : 'border-line2 hover:border-danger/50'
                     }`}
                   >
-                    <span className="min-w-0">
-                      <span className="block font-mono text-lg font-semibold text-ink">{source.name}</span>
-                      <span className="font-mono text-base uppercase tracking-normal text-fog">{source.type}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block break-words font-mono text-base font-semibold text-ink sm:text-lg">{source.name}</span>
+                      <span className="block break-words font-mono text-sm uppercase tracking-normal text-fog sm:text-base">{source.type}</span>
                     </span>
                     <input
                       type="checkbox"
@@ -456,10 +456,10 @@ export default function ProfilePage() {
             >
               <div className="space-y-2">
                 {sessions.map((session) => (
-                  <div key={session.id} className="border border-line bg-panel2 p-3">
+                  <div key={session.id} className="min-w-0 border border-line bg-panel2 p-3">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate font-mono text-[11px] font-semibold text-slate-600">
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words font-mono text-xs font-semibold text-slate-600 sm:truncate">
                           {session.device_info || 'Неизвестное устройство'}
                         </p>
                         <p className="tech mt-1 normal-case tracking-normal">
@@ -469,7 +469,7 @@ export default function ProfilePage() {
                       <button
                         type="button"
                         onClick={() => revoke(session.id)}
-                        className="border border-line2 p-1.5 text-dim transition hover:border-danger hover:text-danger"
+                        className="shrink-0 border border-line2 p-1.5 text-dim transition hover:border-danger hover:text-danger"
                         title="Отозвать сессию"
                       >
                         <Trash className="h-3.5 w-3.5" />
@@ -485,7 +485,7 @@ export default function ProfilePage() {
 
         {/* ================= RIGHT USER CARD (Page 2 Wireframe) ================= */}
         <ProfileSidebar>
-          <section className="card p-4 sm:p-6">
+          <section className="card min-w-0 p-4 sm:p-6">
             <div className="flex items-center justify-between">
               <p className="tech-acid">identity://profile</p>
               <UserIcon className="h-4 w-4 text-dim" />
@@ -588,21 +588,21 @@ export default function ProfilePage() {
             {/* Account Details */}
             <dl className="mt-4 space-y-3 font-mono text-xs border-t border-line pt-4">
               <div className="flex items-center justify-between gap-3">
-                <dt className="text-dim">email</dt>
-                <dd className="truncate font-semibold text-ink max-w-[170px]" title={user?.email}>
+                <dt className="shrink-0 text-dim">email</dt>
+                <dd className="min-w-0 max-w-full truncate font-semibold text-ink sm:max-w-[200px]" title={user?.email}>
                   {user?.email}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3">
-                <dt className="text-dim">роль</dt>
-                <dd>
-                  <span className="badge-brand">
+                <dt className="shrink-0 text-dim">роль</dt>
+                <dd className="min-w-0">
+                  <span className="badge-brand max-w-full flex-wrap">
                     [{user?.role?.name}] {roleLabels[user?.role?.name] || user?.role?.name}
                   </span>
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3">
-                <dt className="text-dim">регистрация</dt>
+                <dt className="shrink-0 text-dim">регистрация</dt>
                 <dd className="text-fog">{formatDate(user?.created_at, false)}</dd>
               </div>
             </dl>
@@ -626,7 +626,7 @@ export default function ProfilePage() {
           onClick={() => setAvatarModalOpen(false)}
         >
           <div
-            className="card w-full max-w-md border-2 border-line2 bg-[#0B0B0B] p-6 shadow-brut"
+            className="card w-full max-w-md border-2 border-line2 bg-[#0B0B0B] p-4 sm:p-6 shadow-brut"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -669,16 +669,16 @@ export default function ProfilePage() {
             {/* Presets */}
             <div className="mt-5">
               <span className="label mb-2">Или выберите кибер-аватар</span>
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {AVATAR_PRESETS.map((preset) => (
                   <button
                     key={preset.id}
                     type="button"
                     onClick={() => selectPresetAvatar(preset)}
-                    className="flex flex-col items-center justify-center border border-line2 bg-panel p-3 transition hover:border-acid"
+                    className="flex min-w-0 flex-col items-center justify-center border border-line2 bg-panel p-3 transition hover:border-acid"
                   >
                     <span className="font-display text-2xl text-acid">{preset.char}</span>
-                    <span className="tech mt-1 text-[8px] truncate">{preset.label}</span>
+                    <span className="tech mt-1 max-w-full truncate text-[8px]">{preset.label}</span>
                   </button>
                 ))}
               </div>

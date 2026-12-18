@@ -26,7 +26,7 @@ export default function SubscriptionSummary() {
   const active = ['active', 'canceled'].includes(subscription?.status) && String(subscription.user_id) === String(user?.id)
 
   return (
-    <section className="card premium-profile-summary mt-6 p-6" aria-labelledby="profile-subscription-title">
+    <section className="card premium-profile-summary mt-6 min-w-0 p-4 sm:p-6" aria-labelledby="profile-subscription-title">
       <p className="tech-acid">subscription://profile</p>
       <h2 id="profile-subscription-title" className="mt-2 font-display text-2xl font-bold uppercase text-ink">
         Ваша подписка
