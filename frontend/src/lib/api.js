@@ -1,7 +1,7 @@
-const API_BASE = import.meta.env.VITE_API_URL || '/api'
-const ACCESS_KEY = 'pn_access'
-const REFRESH_KEY = 'pn_refresh'
-const USER_KEY = 'pn_user'
+const API_BASE = import.meta.env?.VITE_API_URL || '/api'
+
+let accessToken = null
+let refreshInFlight = null
 
 export class ApiError extends Error {
   constructor(message, status, payload) {
@@ -11,44 +11,48 @@ export class ApiError extends Error {
   }
 }
 
-export const getAccessToken = () => localStorage.getItem(ACCESS_KEY)
-export const getRefreshToken = () => localStorage.getItem(REFRESH_KEY)
-export const getStoredUser = () => {
-  try {
-    return JSON.parse(localStorage.getItem(USER_KEY) || 'null')
-  } catch {
-    return null
-  }
-}
+export const getAccessToken = () => accessToken
 
-export function setSession({ access_token, refresh_token, user }) {
-  if (access_token) localStorage.setItem(ACCESS_KEY, access_token)
-  if (refresh_token) localStorage.setItem(REFRESH_KEY, refresh_token)
-  if (user) localStorage.setItem(USER_KEY, JSON.stringify(user))
+export function setSession({ access_token } = {}) {
+  accessToken = access_token || null
 }
 
 export function clearSession() {
-  localStorage.removeItem(ACCESS_KEY)
-  localStorage.removeItem(REFRESH_KEY)
-  localStorage.removeItem(USER_KEY)
+  accessToken = null
 }
 
-let refreshInFlight = null
+export function getCsrfToken() {
+  if (typeof document === 'undefined' || !document.cookie) return ''
+  for (const part of document.cookie.split(';')) {
+    const [name, ...rest] = part.trim().split('=')
+    if (name === 'csrf_token') {
+      try {
+        return decodeURIComponent(rest.join('='))
+      } catch {
+        return rest.join('=')
+      }
+    }
+  }
+  return ''
+}
 
-async function refreshAccessToken() {
-  const refreshToken = getRefreshToken()
-  if (!refreshToken) return null
+export async function refreshAccessToken() {
+  const csrfToken = getCsrfToken()
+  if (!csrfToken) return null
   if (!refreshInFlight) {
     refreshInFlight = fetch(`${API_BASE}/auth/refresh`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: refreshToken }),
+      credentials: 'include',
+      headers: { 'X-CSRF-Token': csrfToken },
     })
       .then(async (res) => {
         if (!res.ok) return null
         const data = await res.json()
-        if (data.access_token) localStorage.setItem(ACCESS_KEY, data.access_token)
-        return data.access_token
+        if (data?.access_token) {
+          accessToken = data.access_token
+          return accessToken
+        }
+        return null
       })
       .catch(() => null)
       .finally(() => {
@@ -62,6 +66,8 @@ function buildHeaders(extra = {}) {
   const headers = { ...extra }
   const token = getAccessToken()
   if (token) headers.Authorization = `Bearer ${token}`
+  const csrfToken = getCsrfToken()
+  if (csrfToken) headers['X-CSRF-Token'] = csrfToken
   return headers
 }
 
@@ -89,27 +95,40 @@ async function parseError(res) {
   return new ApiError(message, res.status, payload)
 }
 
-export async function api(path, { method = 'GET', body, headers = {}, signal } = {}) {
-  const init = {
-    method,
-    headers: buildHeaders({ ...headers }),
-    signal,
-  }
-  if (body !== undefined) {
-    init.headers['Content-Type'] = 'application/json'
-    init.body = JSON.stringify(body)
+export async function api(path, { method = 'GET', body, headers = {}, signal, skipAuthRefresh = false } = {}) {
+  const buildInit = () => {
+    const init = {
+      method,
+      credentials: 'include',
+      headers: buildHeaders({ ...headers }),
+      signal,
+    }
+    if (body !== undefined) {
+      init.headers['Content-Type'] = 'application/json'
+      init.body = JSON.stringify(body)
+    }
+    return init
   }
 
-  let res = await fetch(`${API_BASE}${path}`, init)
+  let res = await fetch(`${API_BASE}${path}`, buildInit())
+  const noRefresh = skipAuthRefresh || ['/auth/login', '/auth/register', '/auth/refresh'].includes(path)
 
-  if (res.status === 401 && getRefreshToken() && !path.startsWith('/auth/login')) {
-    const newToken = await refreshAccessToken()
-    if (newToken) {
-      init.headers.Authorization = `Bearer ${newToken}`
-      res = await fetch(`${API_BASE}${path}`, init)
+  if (res.status === 401 && !noRefresh) {
+    if (getCsrfToken()) {
+      const newToken = await refreshAccessToken()
+      if (newToken) {
+        res = await fetch(`${API_BASE}${path}`, buildInit())
+      } else {
+        clearSession()
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('pn:auth-expired'))
+        }
+      }
     } else {
       clearSession()
-      window.dispatchEvent(new Event('pn:auth-expired'))
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('pn:auth-expired'))
+      }
     }
   }
 
@@ -119,7 +138,19 @@ export async function api(path, { method = 'GET', body, headers = {}, signal } =
 }
 
 export async function downloadFile(path, filename) {
-  const res = await fetch(`${API_BASE}${path}`, { headers: buildHeaders() })
+  let res = await fetch(`${API_BASE}${path}`, {
+    credentials: 'include',
+    headers: buildHeaders(),
+  })
+  if (res.status === 401 && getCsrfToken()) {
+    const newToken = await refreshAccessToken()
+    if (newToken) {
+      res = await fetch(`${API_BASE}${path}`, {
+        credentials: 'include',
+        headers: buildHeaders(),
+      })
+    }
+  }
   if (!res.ok) throw await parseError(res)
   const blob = await res.blob()
   const url = URL.createObjectURL(blob)

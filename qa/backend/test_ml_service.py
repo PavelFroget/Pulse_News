@@ -154,12 +154,12 @@ def test_class_interface_and_aliases():
     assert analysis["published_at"].day == 10
 
 
-def test_api_ml_analyze_endpoint(client):
+def test_api_ml_analyze_endpoint(client, user_headers):
     payload = {
         "title": "ШОК: Новая нейросеть представлена в Москве 15 мая 2026 года в 12:00!",
         "content": "Искусственный интеллект продемонстрировал рекордные результаты в обработке больших данных.",
     }
-    response = client.post("/api/ml/analyze", json=payload)
+    response = client.post("/api/ml/analyze", json=payload, headers=user_headers)
     assert response.status_code == 200
     data = response.json()
     assert data["language"] == "ru"

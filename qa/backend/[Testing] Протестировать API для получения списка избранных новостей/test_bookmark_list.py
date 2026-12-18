@@ -4,10 +4,25 @@ from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 
 from backend.app.security import create_access_token, decode_token
 from backend.db.database import SessionLocal
+from backend.main import app
 from backend.db.models import Bookmark, News, Role, User
+
+
+
+
+def logout_with_cookies(refresh_token, csrf_token):
+    fresh = TestClient(app)
+    return fresh.post(
+        "/api/auth/logout",
+        headers={
+            "Cookie": f"refresh_token={refresh_token}; csrf_token={csrf_token}",
+            "X-CSRF-Token": csrf_token,
+        },
+    )
 
 
 @pytest.fixture()
@@ -27,7 +42,8 @@ def account_factory(client):
             db.get(User, user_id).role_id = db.query(Role).filter_by(name=role).one().id
             db.commit()
         return {"id": user_id, "headers": {"Authorization": f"Bearer {data['access_token']}"},
-                "access": data["access_token"], "refresh": data["refresh_token"]}
+                "access": data["access_token"], "refresh": response.cookies.get("refresh_token"),
+                "csrf": response.cookies.get("csrf_token")}
 
     yield create
     with SessionLocal() as db:
@@ -98,7 +114,7 @@ def test_list_rejects_invalid_access(client, account_factory, kind):
     elif kind == "refresh":
         token = account["refresh"]
     elif kind == "revoked":
-        assert client.post("/api/auth/logout", headers=account["headers"]).status_code == 200
+        assert logout_with_cookies(account["refresh"], account["csrf"]).status_code == 200
     response = client.get("/api/bookmarks", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 401
 

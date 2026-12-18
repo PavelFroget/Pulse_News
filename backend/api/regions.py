@@ -40,7 +40,20 @@ def update_region(region_id: int, payload: RegionUpdate, db: Session = Depends(g
     region = db.query(Region).filter(Region.id == region_id).first()
     if not region:
         raise HTTPException(status_code=404, detail="Регион не найден")
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    data = payload.model_dump(exclude_unset=True)
+    new_name = data["name"] if data.get("name") is not None else region.name
+    new_code = data["code"] if data.get("code") is not None else region.code
+    duplicate = (
+        db.query(Region)
+        .filter(
+            Region.id != region.id,
+            (Region.name == new_name) | (Region.code == new_code),
+        )
+        .first()
+    )
+    if duplicate:
+        raise HTTPException(status_code=400, detail="Регион с таким названием или кодом уже существует")
+    for key, value in data.items():
         setattr(region, key, value)
     db.commit()
     db.refresh(region)

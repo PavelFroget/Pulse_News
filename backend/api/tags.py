@@ -43,6 +43,18 @@ def update_tag(tag_id: int, payload: TagUpdate, db: Session = Depends(get_db), _
     data = payload.model_dump(exclude_unset=True)
     if "slug" in data and data["slug"]:
         data["slug"] = data["slug"].lower()
+    new_name = data["name"] if data.get("name") is not None else tag.name
+    new_slug = data["slug"] if data.get("slug") is not None else tag.slug
+    duplicate = (
+        db.query(Tag)
+        .filter(
+            Tag.id != tag.id,
+            (Tag.name == new_name) | (Tag.slug == new_slug),
+        )
+        .first()
+    )
+    if duplicate:
+        raise HTTPException(status_code=400, detail="Тег с таким названием или slug уже существует")
     for key, value in data.items():
         setattr(tag, key, value)
     db.commit()

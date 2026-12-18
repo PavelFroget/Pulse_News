@@ -205,6 +205,36 @@ def rotate_refresh_token(db: Session, token: str) -> tuple[str, str]:
     return access, next_token
 
 
+def revoke_refresh_session(db: Session, token: str, all_devices: bool = False) -> int:
+    """Revokes the session bound to a refresh token, or all sessions of its user."""
+    try:
+        payload = decode_token(token, expected_type="refresh")
+        user_id = int(payload["sub"])
+    except (HTTPException, KeyError, TypeError, ValueError):
+        return 0
+    if all_devices:
+        return revoke_user_sessions(db, user_id)
+    session_id = payload.get("sid")
+    if session_id is None:
+        return 0
+    try:
+        session_id = int(session_id)
+    except (TypeError, ValueError):
+        return 0
+    session = (
+        db.query(UserSession)
+        .filter(UserSession.id == session_id, UserSession.user_id == user_id, UserSession.is_active.is_(True))
+        .first()
+    )
+    if not session:
+        return 0
+    stored_hash = session.refresh_token_hash or ""
+    if stored_hash.split(":", 1)[0] != hash_token(token):
+        # A rotated or forged token must not terminate the currently active session.
+        return 0
+    return revoke_user_sessions(db, user_id, session_id)
+
+
 def _resolve_user(token: Optional[str], db: Session) -> Optional[User]:
     if not token:
         return None

@@ -71,11 +71,12 @@ def get_history(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    safe_limit = max(0, min(limit, 200))
     rows = (
         db.query(ViewHistory)
         .filter(ViewHistory.user_id == current_user.id)
         .order_by(desc(ViewHistory.viewed_at))
-        .limit(min(limit, 200))
+        .limit(safe_limit)
         .all()
     )
     seen = set()

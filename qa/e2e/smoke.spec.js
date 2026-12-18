@@ -1,10 +1,17 @@
 import { expect, test } from '@playwright/test'
 
-async function demoLogin(page, label) {
+const ACCOUNTS = {
+  user: { email: 'user@pulsenews.local', password: 'PnUser!7Kx9mQ2v' },
+  admin: { email: 'admin@pulsenews.local', password: 'PnAdmin!6Hs2yL9c' },
+}
+
+async function loginAs(page, account) {
   await page.goto('/auth')
-  await page.getByRole('button', { name: label, exact: true }).click()
+  await page.locator('input[type="email"]').fill(account.email)
+  await page.locator('#auth-password').fill(account.password)
+  await page.getByRole('button', { name: 'Войти в аккаунт', exact: true }).click()
   await page.waitForURL('**/')
-  await expect(page.getByRole('button', { name: /pulsenews\.local/i }).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: new RegExp(account.email.replace('.', '\\.'), 'i') }).first()).toBeVisible()
 }
 
 test('главная страница: hero, вкладки и лента', async ({ page }) => {
@@ -29,11 +36,11 @@ test('страница новости для гостя', async ({ page }) => {
   await page.getByRole('link', { name: 'Читать материал' }).first().click()
   await expect(page).toHaveURL(/\/news\/\d+/)
   await expect(page.getByRole('heading', { level: 1 })).not.toBeEmpty()
-  await expect(page.getByText('Первоисточник')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Первоисточник' })).toBeVisible()
 })
 
-test('вход демо-пользователя и закладка', async ({ page }) => {
-  await demoLogin(page, 'Пользователь')
+test('вход пользователя и закладка', async ({ page }) => {
+  await loginAs(page, ACCOUNTS.user)
   const bookmarkButton = page.getByRole('button', { name: 'Добавить в закладки' }).first()
   await bookmarkButton.click()
   await page.getByRole('link', { name: 'Избранное' }).first().click()
@@ -44,7 +51,7 @@ test('вход демо-пользователя и закладка', async ({ 
 })
 
 test('профиль: сохранение интересов', async ({ page }) => {
-  await demoLogin(page, 'Пользователь')
+  await loginAs(page, ACCOUNTS.user)
   await page.goto('/profile')
   await expect(page.getByRole('heading', { name: 'Профиль и настройки' })).toBeVisible()
   await page.getByRole('button', { name: '#ИИ', exact: true }).click()
@@ -52,13 +59,30 @@ test('профиль: сохранение интересов', async ({ page })
   await expect(page.getByText('Настройки интересов сохранены')).toBeVisible()
 })
 
+test('сессия: reload восстанавливает вход, выход завершает сессию, токенов нет в localStorage', async ({ page }) => {
+  await loginAs(page, ACCOUNTS.user)
+  const storage = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage)))
+  expect(Object.keys(storage).some((key) => /token|access|refresh/i.test(key))).toBe(false)
+  expect(JSON.stringify(storage)).not.toContain('access_token')
+  expect(JSON.stringify(storage)).not.toContain('refresh_token')
+
+  await page.reload()
+  await expect(page.getByRole('button', { name: /user@pulsenews\.local/i }).first()).toBeVisible()
+
+  await page.getByRole('button', { name: /user@pulsenews\.local/i }).first().click()
+  await page.getByRole('button', { name: /Выйти/i }).click()
+  await expect(page.getByRole('link', { name: /Войти/i }).first()).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('link', { name: /Войти/i }).first()).toBeVisible()
+})
+
 test('админ-панель: статистика, источники и вкладка тегов (Page 8)', async ({ page }) => {
-  await demoLogin(page, 'Админ')
+  await loginAs(page, ACCOUNTS.admin)
   await page.goto('/admin')
   await expect(page.getByRole('heading', { name: 'Панель управления' })).toBeVisible()
   await expect(page.getByText('Новостей', { exact: true })).toBeVisible()
   await expect(page.locator('table').getByText('РБК').first()).toBeVisible()
-  
+
   // Check Users tab
   await page.getByRole('button', { name: /Пользователи/i }).click()
   await expect(page.locator('table').getByText('admin@pulsenews.local')).toBeVisible()
@@ -74,10 +98,10 @@ test('восстановление доступа (сценарий Забыли
   await expect(page.getByRole('heading', { name: 'Восстановление доступа' })).toBeVisible()
   await page.locator('input[type="email"]').fill('user@pulsenews.local')
   await page.getByRole('button', { name: 'Запросить токен сброса' }).click()
-  await expect(page.getByText(/Демо-режим: токен сброса/i)).toBeVisible()
-  await page.locator('input[type="password"]').fill('DemoNewPass123!')
-  await page.getByRole('button', { name: 'Установить новый пароль' }).click()
-  await expect(page.getByText(/Пароль успешно изменён/i)).toBeVisible()
+  await expect(page.getByText(/Если аккаунт существует/i)).toBeVisible()
+  await expect(page.getByText('Токен сброса')).toBeVisible()
+  await expect(page.getByText('Новый пароль', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Установить новый пароль' })).toBeVisible()
 })
 
 test('гость получает редирект на авторизацию из закладок', async ({ page }) => {

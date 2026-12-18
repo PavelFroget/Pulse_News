@@ -1,4 +1,4 @@
-import { api, ApiError, getAccessToken, getStoredUser } from '../lib/api'
+import { api, ApiError, getAccessToken } from '../lib/api'
 
 /**
  * API-клиент подписок.
@@ -318,8 +318,7 @@ export async function fetchPlans() {
 /**
  * Оформление подписки. В demo-режиме сохраняет подписку в localStorage.
  */
-export async function createSubscription({ planId, period, plan: quotedPlan } = {}) {
-  const user = getStoredUser()
+export async function createSubscription({ planId, period, plan: quotedPlan, user } = {}) {
   if (user?.id == null || !getAccessToken()) {
     throw new ApiError('Чтобы оформить подписку, войдите в аккаунт.', 401)
   }
@@ -358,7 +357,7 @@ export async function createSubscription({ planId, period, plan: quotedPlan } = 
   await new Promise((resolve) => {
     window.setTimeout(resolve, 700)
   })
-  if (String(getStoredUser()?.id) !== String(user.id) || !getAccessToken()) {
+  if (!getAccessToken()) {
     throw new ApiError('Сессия изменилась. Войдите в аккаунт и повторите оформление.', 401)
   }
   if (readLocalSubscription(user)?.status === 'active') {
@@ -373,7 +372,7 @@ export async function createSubscription({ planId, period, plan: quotedPlan } = 
  * Текущая подписка пользователя. Для demo-аккаунта premium возвращает
  * активный план, даже если платёжного API в бэкенде ещё нет.
  */
-export async function fetchMySubscription(user = getStoredUser()) {
+export async function fetchMySubscription(user = null) {
   if (user?.id == null || !getAccessToken()) return null
 
   const local = readLocalSubscription(user)

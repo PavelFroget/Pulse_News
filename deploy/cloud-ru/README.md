@@ -61,7 +61,7 @@ GitHub Actions CI/CD (.github/workflows/cd-cloud-ru.yml)
 | `CLOUD_RU_VM_USER` | Имя пользователя SSH на ВМ | `ubuntu` |
 | `CLOUD_RU_SSH_KEY` | Приватный SSH-ключ для доступа к ВМ | `-----BEGIN OPENSSH PRIVATE KEY-----...` |
 | `CLOUD_RU_SSH_PORT` | Порт SSH (необязательно, по умолчанию 22) | `22` |
-| `SECRET_KEY` | Секретный ключ подписи JWT токенов | `pulsenews-super-secret-key-2026` |
+| `SECRET_KEY` | Секретный ключ подписи JWT токенов (обязателен) | сгенерируйте: `openssl rand -hex 32` |
 
 ---
 

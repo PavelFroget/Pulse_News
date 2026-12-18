@@ -11,6 +11,7 @@ from backend.app.config import settings
 from backend.db.database import SessionLocal
 from backend.db.models import Category, Language, News, Region, Source, Tag
 from backend.ml_models.service import analyze, find_duplicate_candidate
+from backend.parsers import url_guard
 from backend.parsers.telegram_parser import extract_channel_handle, parse_telegram_detailed
 from backend.parsers.web_parser import enrich_draft_if_needed, parse_web_source_detailed
 
@@ -377,6 +378,24 @@ def test_parse_url(
         elif detected_type == "auto" or (detected_type == "rss" and "rss" not in clean_url.lower() and "xml" not in clean_url.lower() and "feed" not in clean_url.lower()):
             detected_type = "web"
         logs.append(f"DETECT: Выбранный тип источника: {detected_type}")
+
+        if detected_type != "telegram":
+            try:
+                clean_url = url_guard.validate_outbound_url(clean_url)
+            except url_guard.UnsafeURLError as exc:
+                error_msg = f"URL запрещён: {exc}"
+                logs.append(f"ERR: {error_msg}")
+                return {
+                    "success": False,
+                    "error": error_msg,
+                    "url": clean_url,
+                    "detected_type": detected_type,
+                    "fetched_count": 0,
+                    "created_count": 0,
+                    "duplicate_count": 0,
+                    "logs": logs,
+                    "items": [],
+                }
 
         drafts: List[Dict] = []
         meta_info: Dict[str, Any] = {}

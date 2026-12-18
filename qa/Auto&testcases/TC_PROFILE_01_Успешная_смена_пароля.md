@@ -9,18 +9,18 @@
 ---
 
 ## 2. Предусловия (Preconditions)
-- Пользователь зарегистрирован и авторизован (`user@pulsenews.local` / `Demo123!`).
+- Пользователь зарегистрирован и авторизован (`user@pulsenews.local` / `PnUser!7Kx9mQ2v`).
 
 ---
 
 ## 3. Тестовые данные (Test Data)
-- Эндпоинт `POST /api/auth/change-password`, текущий пароль: `Demo123!`, новый: `NewPassword456!`
+- Эндпоинт `POST /api/auth/change-password`, текущий пароль: `PnUser!7Kx9mQ2v`, новый: `NewPassword456!`
 
 ---
 
 ## 4. Шаги воспроизведения (Steps to Reproduce)
-1. Отправить POST запрос на `/api/auth/change-password` с телом `{"current_password": "Demo123!", "new_password": "NewPassword456!"}` и токеном.
-2. Попытаться авторизоваться со старым паролем `POST /api/auth/login` (`Demo123!`).
+1. Отправить POST запрос на `/api/auth/change-password` с телом `{"current_password": "PnUser!7Kx9mQ2v", "new_password": "NewPassword456!"}` и токеном.
+2. Попытаться авторизоваться со старым паролем `POST /api/auth/login` (`PnUser!7Kx9mQ2v`).
 3. Авторизоваться с новым паролем `POST /api/auth/login` (`NewPassword456!`).
 
 ---
@@ -33,4 +33,4 @@
 ---
 
 ## 6. Постусловия (Postconditions)
-- Вернуть пароль обратно на `Demo123!` для повторных тестов.
+- Вернуть пароль обратно на `PnUser!7Kx9mQ2v` для повторных тестов.

@@ -4,12 +4,6 @@ import { Check, Lock, Mail, Pulse, Shield, Sparkles, UserIcon } from '../compone
 import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
 
-const DEMO_ACCOUNTS = [
-  { label: 'Пользователь', email: 'user@pulsenews.local', password: 'Demo123!' },
-  { label: 'Premium', email: 'premium@pulsenews.local', password: 'Demo123!' },
-  { label: 'Админ', email: 'admin@pulsenews.local', password: 'Admin123!' },
-]
-
 const ASCII_FACE = String.raw`
         ▄▄▄▄▄▄▄▄▄▄▄
       ▄█▀          ▀█▄
@@ -75,12 +69,8 @@ export default function AuthPage() {
         method: 'POST',
         body: { email: email.trim() },
       })
-      setMessage(data.message || 'Инструкция по сбросу пароля отправлена')
-      if (data.reset_token) {
-        setResetToken(data.reset_token)
-        setResetStep(2)
-        setMessage('Демо-режим: токен сброса получен автоматически.')
-      }
+      setMessage(data.message || 'Если аккаунт существует, инструкция по сбросу пароля отправлена.')
+      setResetStep(2)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -104,20 +94,6 @@ export default function AuthPage() {
       setResetStep(1)
       setResetToken('')
       setNewPassword('')
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const demoLogin = async (account) => {
-    setError('')
-    setMessage('')
-    setBusy(true)
-    try {
-      await login(account.email, account.password)
-      navigate(next, { replace: true })
     } catch (err) {
       setError(err.message)
     } finally {
@@ -403,31 +379,6 @@ export default function AuthPage() {
                   {busy ? 'Подождите…' : mode === 'login' ? 'Войти в аккаунт' : 'Создать аккаунт'}
                 </button>
               </form>
-
-              <div className="mt-7">
-                <div className="flex items-center gap-3">
-                  <span className="h-px flex-1 bg-line2" />
-                  <span className="tech">demo_access</span>
-                  <span className="h-px flex-1 bg-line2" />
-                </div>
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  {DEMO_ACCOUNTS.map((account) => (
-                    <button
-                      key={account.email}
-                      type="button"
-                      onClick={() => demoLogin(account)}
-                      disabled={busy}
-                      className="border border-line2 px-3 py-2.5 font-mono text-xs font-semibold text-slate-600 transition hover:border-acid hover:text-acid"
-                    >
-                      <span aria-hidden="true" className="mr-1 text-acid/50">&gt;</span>
-                      {account.label}
-                    </button>
-                  ))}
-                </div>
-                <p className="tech mt-3 text-center normal-case tracking-normal">
-                  демо-пароли: Demo123! и Admin123! для администратора
-                </p>
-              </div>
             </div>
           )}
         </div>

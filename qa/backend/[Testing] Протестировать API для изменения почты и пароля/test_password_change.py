@@ -4,10 +4,12 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 
 from backend.app.security import create_access_token, decode_token, verify_password
 from backend.db.database import SessionLocal
 from backend.db.models import Role, User, UserSession
+from backend.main import app
 
 OLD_PASSWORD = "Original123!"
 NEW_PASSWORD = "Changed456!"
@@ -28,7 +30,9 @@ def account_factory(client):
             db.get(User, user_id).role_id = db.query(Role).filter_by(name=role).one().id
             db.commit()
         return {"id": user_id, "email": email, "access": data["access_token"],
-                "refresh": data["refresh_token"], "headers": {"Authorization": f"Bearer {data['access_token']}"}}
+                "refresh": response.cookies.get("refresh_token"),
+                "csrf": response.cookies.get("csrf_token"),
+                "headers": {"Authorization": f"Bearer {data['access_token']}"}}
 
     yield create
     with SessionLocal() as db:
@@ -44,6 +48,28 @@ def change(client, account, payload=None, headers=None):
 
 def login(client, account, password):
     return client.post("/api/auth/login", json={"email": account["email"], "password": password})
+
+
+def refresh(client, refresh_token, csrf_token):
+    fresh = TestClient(app)
+    return fresh.post(
+        "/api/auth/refresh",
+        headers={
+            "Cookie": f"refresh_token={refresh_token}; csrf_token={csrf_token}",
+            "X-CSRF-Token": csrf_token,
+        },
+    )
+
+
+def logout(client, refresh_token, csrf_token):
+    fresh = TestClient(app)
+    return fresh.post(
+        "/api/auth/logout",
+        headers={
+            "Cookie": f"refresh_token={refresh_token}; csrf_token={csrf_token}",
+            "X-CSRF-Token": csrf_token,
+        },
+    )
 
 
 @pytest.mark.parametrize("role", ["user", "premium", "admin"])
@@ -104,7 +130,7 @@ def test_change_requires_valid_access(client, account_factory, kind):
     elif kind == "refresh":
         token = account["refresh"]
     elif kind == "revoked":
-        assert client.post("/api/auth/logout", headers=account["headers"]).status_code == 200
+        assert logout(client, account["refresh"], account["csrf"]).status_code == 200
     response = change(client, account, headers={} if kind == "missing" else {"Authorization": f"Bearer {token}"})
     assert response.status_code == 401
     assert login(client, account, OLD_PASSWORD).status_code == 200
@@ -117,9 +143,14 @@ def test_change_revokes_all_own_sessions_only(client, account_factory):
     assert second_response.status_code == 200
     second = second_response.json()
     assert change(client, own).status_code == 200
-    for access, refresh in ((own["access"], own["refresh"]), (second["access_token"], second["refresh_token"])):
+    second_refresh = second_response.cookies.get("refresh_token")
+    second_csrf = second_response.cookies.get("csrf_token")
+    for access, refresh_token, csrf_token in (
+        (own["access"], own["refresh"], own["csrf"]),
+        (second["access_token"], second_refresh, second_csrf),
+    ):
         assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {access}"}).status_code == 401
-        assert client.post("/api/auth/refresh", json={"refresh_token": refresh}).status_code == 401
+        assert refresh(client, refresh_token, csrf_token).status_code == 401
     with SessionLocal() as db:
         assert db.query(UserSession).filter_by(user_id=own["id"], is_active=True).count() == 0
     assert client.get("/api/auth/me", headers=other["headers"]).status_code == 200

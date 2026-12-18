@@ -55,18 +55,38 @@ def update_user(
     if not user:
         raise HTTPException(status_code=404, detail="Пользователь не найден")
 
-    if payload.role:
+    role = None
+    if payload.role is not None:
         role = db.query(Role).filter(Role.name == payload.role).first()
         if not role:
             raise HTTPException(status_code=400, detail="Неизвестная роль")
-        if user.role and user.role.name == "admin" and payload.role != "admin":
-            admins = db.query(User).join(Role).filter(Role.name == "admin").count()
-            if admins <= 1:
-                raise HTTPException(status_code=400, detail="Нельзя понизить последнего администратора")
+    if payload.status is not None and payload.status not in {"active", "inactive", "banned"}:
+        raise HTTPException(status_code=400, detail="Недопустимый статус")
+
+    target_role = role or user.role
+    target_status = payload.status if payload.status is not None else user.status
+    currently_active_admin = bool(
+        user.role and user.role.name == "admin" and user.status == "active"
+    )
+    remains_active_admin = bool(
+        target_role and target_role.name == "admin" and target_status == "active"
+    )
+    if currently_active_admin and not remains_active_admin:
+        other_admins = (
+            db.query(User)
+            .join(Role)
+            .filter(Role.name == "admin", User.status == "active", User.id != user.id)
+            .count()
+        )
+        if other_admins == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Нельзя понизить или заблокировать последнего активного администратора",
+            )
+
+    if role is not None:
         user.role_id = role.id
-    if payload.status:
-        if payload.status not in {"active", "inactive", "banned"}:
-            raise HTTPException(status_code=400, detail="Недопустимый статус")
+    if payload.status is not None:
         user.status = payload.status
 
     db.commit()

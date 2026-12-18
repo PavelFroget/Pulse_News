@@ -196,6 +196,7 @@ export default function PaymentModal({
         planId: plan.id,
         period,
         plan,
+        user,
       })
       if (version === requestVersionRef.current) onSuccessRef.current?.(subscription)
     } catch (err) {

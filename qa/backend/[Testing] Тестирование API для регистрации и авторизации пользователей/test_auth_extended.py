@@ -4,10 +4,12 @@ from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 
 from backend.app.security import create_access_token, decode_token, hash_token, verify_password
 from backend.db.database import SessionLocal
-from backend.db.models import User, UserConsent, UserPreference, UserSession
+from backend.db.models import PasswordResetToken, User, UserConsent, UserPreference, UserSession
+from backend.main import app
 
 PASSWORD = "Secure123!"
 
@@ -16,29 +18,62 @@ def bearer(token):
     return {"Authorization": f"Bearer {token}"}
 
 
+def _cookies_from(response):
+    return response.cookies.get("refresh_token"), response.cookies.get("csrf_token")
+
+
+def _refresh(refresh_token, csrf_token):
+    fresh = TestClient(app)
+    return fresh.post(
+        "/api/auth/refresh",
+        headers={
+            "Cookie": f"refresh_token={refresh_token}; csrf_token={csrf_token}",
+            "X-CSRF-Token": csrf_token,
+        },
+    )
+
+
+def _logout(refresh_token, csrf_token, all_devices=False):
+    fresh = TestClient(app)
+    return fresh.post(
+        "/api/auth/logout",
+        params={"all_devices": str(all_devices).lower()},
+        headers={
+            "Cookie": f"refresh_token={refresh_token}; csrf_token={csrf_token}",
+            "X-CSRF-Token": csrf_token,
+        },
+    )
+
+
 @pytest.fixture()
 def account(client):
     email = f"qa_{uuid4().hex}@test.local"
     response = client.post("/api/auth/register", json={"email": email, "password": PASSWORD, "consent": True})
     assert response.status_code == 201, response.text
-    yield response.json()
+    data = response.json()
+    refresh, csrf = _cookies_from(response)
+    yield {**data, "refresh_token": refresh, "csrf_token": csrf}
     with SessionLocal() as db:
-        db.delete(db.get(User, response.json()["user"]["id"]))
+        db.delete(db.get(User, data["user"]["id"]))
         db.commit()
 
 
 def login(client, account):
     response = client.post("/api/auth/login", json={"email": account["user"]["email"], "password": PASSWORD})
     assert response.status_code == 200, response.text
-    return response.json()
+    data = response.json()
+    refresh, csrf = _cookies_from(response)
+    return {**data, "refresh_token": refresh, "csrf_token": csrf}
 
 
 def test_registration_storage_and_response(client, account):
     user_id = account["user"]["id"]
     assert account["token_type"] == "bearer"
-    for data in (account, account["user"], client.get("/api/auth/me", headers=bearer(account["access_token"])).json()):
+    assert account["refresh_token"]
+    for data in (account["user"], client.get("/api/auth/me", headers=bearer(account["access_token"])).json()):
         assert "password" not in data
         assert "password_hash" not in data
+        assert "refresh_token" not in data
     with SessionLocal() as db:
         user = db.get(User, user_id)
         assert user.password_hash != PASSWORD
@@ -50,6 +85,20 @@ def test_registration_storage_and_response(client, account):
         session = db.query(UserSession).filter_by(user_id=user_id).one()
         assert session.refresh_token_hash == hash_token(account["refresh_token"])
         assert session.refresh_token_hash != account["refresh_token"]
+
+
+def test_registration_response_does_not_expose_refresh_token(client):
+    email = f"qa_{uuid4().hex}@test.local"
+    response = client.post("/api/auth/register", json={"email": email, "password": PASSWORD, "consent": True})
+    assert response.status_code == 201
+    assert "refresh_token" not in response.json()
+    assert "refresh_token" not in response.text
+    set_cookies = response.headers.get_list("set-cookie")
+    refresh_cookie = next(cookie for cookie in set_cookies if cookie.startswith("refresh_token="))
+    assert "HttpOnly" in refresh_cookie
+    with SessionLocal() as db:
+        db.delete(db.get(User, response.json()["user"]["id"]))
+        db.commit()
 
 
 def test_duplicate_normalized_email_does_not_create_user(client, account):
@@ -137,14 +186,33 @@ def test_me_rejects_invalid_tokens(client, account, kind):
 
 
 def test_refresh_returns_working_new_access(client, account):
-    response = client.post("/api/auth/refresh", json={"refresh_token": account["refresh_token"]})
-    assert response.status_code == 200
+    response = _refresh(account["refresh_token"], account["csrf_token"])
+    assert response.status_code == 200, response.text
     data = response.json()
     assert data["token_type"] == "bearer"
     assert data["access_token"] != account["access_token"]
+    assert "refresh_token" not in data
+    assert response.cookies.get("refresh_token") != account["refresh_token"]
     me = client.get("/api/auth/me", headers=bearer(data["access_token"]))
     assert me.status_code == 200
     assert me.json()["id"] == account["user"]["id"]
+
+
+def test_refresh_requires_csrf(client, account):
+    fresh = TestClient(app)
+    no_csrf = fresh.post(
+        "/api/auth/refresh",
+        headers={"Cookie": f"refresh_token={account['refresh_token']}"},
+    )
+    assert no_csrf.status_code == 403
+    wrong_csrf = fresh.post(
+        "/api/auth/refresh",
+        headers={
+            "Cookie": f"refresh_token={account['refresh_token']}; csrf_token={account['csrf_token']}",
+            "X-CSRF-Token": "wrong",
+        },
+    )
+    assert wrong_csrf.status_code == 403
 
 
 @pytest.mark.parametrize("kind", ["invalid", "access", "expired_session"])
@@ -158,18 +226,28 @@ def test_refresh_rejects_invalid_session(client, account, kind):
         with SessionLocal() as db:
             db.query(UserSession).filter_by(user_id=account["user"]["id"]).one().expires_at = datetime.utcnow() - timedelta(seconds=1)
             db.commit()
-    assert client.post("/api/auth/refresh", json={"refresh_token": token}).status_code == 401
+    assert _refresh(token, account["csrf_token"]).status_code == 401
 
 
 @pytest.mark.parametrize("all_devices", [False, True])
 def test_logout_revokes_expected_sessions(client, account, all_devices):
     second = login(client, account)
-    response = client.post(f"/api/auth/logout?all_devices={str(all_devices).lower()}", headers=bearer(account["access_token"]))
+    response = _logout(account["refresh_token"], account["csrf_token"], all_devices=all_devices)
     assert response.status_code == 200
     assert response.json()["revoked_sessions"] == (2 if all_devices else 1)
     assert client.get("/api/auth/me", headers=bearer(account["access_token"])).status_code == 401
-    assert client.post("/api/auth/refresh", json={"refresh_token": account["refresh_token"]}).status_code == 401
+    assert _refresh(account["refresh_token"], account["csrf_token"]).status_code == 401
     assert client.get("/api/auth/me", headers=bearer(second["access_token"])).status_code == (401 if all_devices else 200)
+
+
+def test_logout_requires_csrf(client, account):
+    fresh = TestClient(app)
+    response = fresh.post(
+        "/api/auth/logout",
+        headers={"Cookie": f"refresh_token={account['refresh_token']}; csrf_token={account['csrf_token']}"},
+    )
+    assert response.status_code == 403
+    assert client.get("/api/auth/me", headers=bearer(account["access_token"])).status_code == 200
 
 
 def test_sessions_are_personal_and_revocable(client, account):
@@ -200,7 +278,7 @@ def test_password_change_revokes_tokens(client, account):
                            json={"current_password": PASSWORD, "new_password": "Changed456!"})
     assert response.status_code == 200
     assert client.get("/api/auth/me", headers=bearer(account["access_token"])).status_code == 401
-    assert client.post("/api/auth/refresh", json={"refresh_token": account["refresh_token"]}).status_code == 401
+    assert _refresh(account["refresh_token"], account["csrf_token"]).status_code == 401
 
 
 @pytest.mark.parametrize("current, new", [("Wrong123!", "Changed456!"), (PASSWORD, PASSWORD), (PASSWORD, "abcdefgh")])
@@ -214,11 +292,24 @@ def test_password_change_rejects_invalid_input(client, account, current, new):
 def test_reset_token_is_single_use_and_revokes_session(client, account):
     response = client.post("/api/auth/password-reset/request", json={"email": account["user"]["email"]})
     assert response.status_code == 200
-    payload = {"token": response.json()["reset_token"], "new_password": "Reset789!"}
+    assert "reset_token" not in response.json()
+
+    raw_token = f"known-reset-{uuid4().hex}"
+    with SessionLocal() as db:
+        db.add(
+            PasswordResetToken(
+                user_id=account["user"]["id"],
+                token_hash=hash_token(raw_token),
+                expires_at=datetime.utcnow() + timedelta(minutes=15),
+            )
+        )
+        db.commit()
+
+    payload = {"token": raw_token, "new_password": "Reset789!"}
     assert client.post("/api/auth/password-reset/confirm", json=payload).status_code == 200
     assert client.post("/api/auth/password-reset/confirm", json=payload).status_code == 400
     assert client.get("/api/auth/me", headers=bearer(account["access_token"])).status_code == 401
-    assert client.post("/api/auth/refresh", json={"refresh_token": account["refresh_token"]}).status_code == 401
+    assert _refresh(account["refresh_token"], account["csrf_token"]).status_code == 401
     assert client.post("/api/auth/login", json={"email": account["user"]["email"], "password": "Reset789!"}).status_code == 200
 
 

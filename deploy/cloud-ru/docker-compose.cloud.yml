@@ -7,16 +7,19 @@ services:
     restart: always
     environment:
       DATABASE_URL: sqlite:////data/news.db
-      SECRET_KEY: ${SECRET_KEY}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      ENV: production
       SEED_ON_START: ${SEED_ON_START:-true}
       ENABLE_SCHEDULER: ${ENABLE_SCHEDULER:-true}
       ENABLE_TELEGRAM_PARSING: ${ENABLE_TELEGRAM_PARSING:-false}
-      DEMO_MODE: ${DEMO_MODE:-false}
-      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
       AUTH_RATE_LIMIT_ENABLED: ${AUTH_RATE_LIMIT_ENABLED:-true}
       AUTH_MAX_FAILED_ATTEMPTS: ${AUTH_MAX_FAILED_ATTEMPTS:-5}
       AUTH_LOCKOUT_SECONDS: ${AUTH_LOCKOUT_SECONDS:-300}
+      ML_RATE_LIMIT_ENABLED: ${ML_RATE_LIMIT_ENABLED:-true}
+      ML_RATE_LIMIT_PER_MINUTE: ${ML_RATE_LIMIT_PER_MINUTE:-60}
     volumes:
       - news_data:/data
     ports:

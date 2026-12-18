@@ -1,5 +1,6 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, Response
 
+from backend.app.rate_limiter import ml_rate_limiter
 from backend.app.schemas import (
     MLAnalyzeRequest,
     MLAnalyzeResponse,
@@ -15,8 +16,23 @@ from backend.ml_models.service import (
     is_near_duplicate,
     ml_circuit_breaker,
 )
+from backend.app.security import get_current_user
+from backend.db.models import User
 
-router = APIRouter(prefix="/ml", tags=["ML-сервис"])
+
+def require_ml_access(
+    response: Response,
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Authenticates the caller and applies a per-user sliding-window rate limit."""
+    limit, remaining = ml_rate_limiter.consume(f"user:{current_user.id}")
+    if limit:
+        response.headers["X-RateLimit-Limit"] = str(limit)
+        response.headers["X-RateLimit-Remaining"] = str(remaining)
+    return current_user
+
+
+router = APIRouter(prefix="/ml", tags=["ML-сервис"], dependencies=[Depends(require_ml_access)])
 
 
 @router.get("/status")

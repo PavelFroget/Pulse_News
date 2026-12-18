@@ -2,26 +2,61 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import {
   api,
   clearSession,
-  getAccessToken,
-  getStoredUser,
+  getCsrfToken,
+  refreshAccessToken,
   setSession,
 } from '../lib/api'
 
 const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => getStoredUser())
+  const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
 
-  const refreshUser = useCallback(async () => {
-    if (!getAccessToken()) {
-      setUser(null)
-      return null
+  useEffect(() => {
+    let active = true
+
+    const restoreSession = async () => {
+      try {
+        // Refresh cookie is HttpOnly; csrf_token is the non-HttpOnly double-submit cookie.
+        if (!getCsrfToken()) {
+          clearSession()
+          if (active) setUser(null)
+          return
+        }
+        const token = await refreshAccessToken()
+        if (!token) {
+          clearSession()
+          if (active) setUser(null)
+          return
+        }
+        const profile = await api('/auth/me', { skipAuthRefresh: true })
+        if (active) setUser(profile)
+      } catch {
+        clearSession()
+        if (active) setUser(null)
+      } finally {
+        if (active) setLoading(false)
+      }
     }
+
+    restoreSession()
+    const onExpired = () => {
+      clearSession()
+      setUser(null)
+      setLoading(false)
+    }
+    window.addEventListener('pn:auth-expired', onExpired)
+    return () => {
+      active = false
+      window.removeEventListener('pn:auth-expired', onExpired)
+    }
+  }, [])
+
+  const refreshUser = useCallback(async () => {
     try {
       const profile = await api('/auth/me')
       setUser(profile)
-      localStorage.setItem('pn_user', JSON.stringify(profile))
       return profile
     } catch {
       clearSession()
@@ -29,13 +64,6 @@ export function AuthProvider({ children }) {
       return null
     }
   }, [])
-
-  useEffect(() => {
-    refreshUser().finally(() => setLoading(false))
-    const onExpired = () => setUser(null)
-    window.addEventListener('pn:auth-expired', onExpired)
-    return () => window.removeEventListener('pn:auth-expired', onExpired)
-  }, [refreshUser])
 
   const login = useCallback(async (email, password) => {
     const data = await api('/auth/login', { method: 'POST', body: { email, password } })
@@ -53,9 +81,9 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(async () => {
     try {
-      if (getAccessToken()) await api('/auth/logout', { method: 'POST' })
+      await api('/auth/logout', { method: 'POST', skipAuthRefresh: true })
     } catch {
-      // ignore network errors on logout
+      // ignore network/CSRF errors on logout; local state is still cleared
     }
     clearSession()
     setUser(null)

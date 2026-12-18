@@ -10,7 +10,7 @@ import re
 import threading
 import time
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 logger = logging.getLogger("pulsenews.ml")
@@ -309,18 +309,22 @@ def detect_date(text: str = "", raw_date: Optional[str] = None) -> datetime:
     # 1. Если передана строка метаданных raw_date
     if raw_date and str(raw_date).strip():
         raw = str(raw_date).strip()
-        for fmt in (
-            "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S",
-            "%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d.%m.%Y %H:%M:%S", "%d.%m.%Y",
-        ):
-            try:
-                return datetime.strptime(raw[:19], fmt[:len(raw[:19])]).replace(tzinfo=None)
-            except Exception:
-                pass
+        iso_candidate = raw[:-1] + "+00:00" if raw.endswith(("Z", "z")) else raw
         try:
-            return datetime.fromisoformat(raw.replace("Z", "+00:00")).replace(tzinfo=None)
+            parsed = datetime.fromisoformat(iso_candidate)
+            if parsed.tzinfo is not None:
+                return parsed.astimezone(timezone.utc).replace(tzinfo=None)
+            return parsed
         except Exception:
             pass
+        for fmt in (
+            "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S",
+            "%Y-%m-%d", "%d.%m.%Y %H:%M:%S", "%d.%m.%Y",
+        ):
+            try:
+                return datetime.strptime(raw, fmt)
+            except Exception:
+                pass
 
     if not text:
         return now

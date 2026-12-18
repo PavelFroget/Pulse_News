@@ -1,7 +1,11 @@
+import logging
+
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from backend.app.config import settings
+
+logger = logging.getLogger("pulsenews.database")
 
 connect_args = {"check_same_thread": False} if settings.DATABASE_URL.startswith("sqlite") else {}
 
@@ -24,11 +28,13 @@ def init_db() -> None:
 
     Base.metadata.create_all(bind=engine)
 
-    # Safe migration for existing SQLite database
+    # Safe migration for existing SQLite database only
+    if engine.dialect.name != "sqlite":
+        return
     try:
         with engine.begin() as conn:
             columns = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(news)").fetchall()]
             if "image_url" not in columns:
                 conn.exec_driver_sql("ALTER TABLE news ADD COLUMN image_url VARCHAR(1000)")
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("SQLite migration for news.image_url skipped/failed: %s", exc)

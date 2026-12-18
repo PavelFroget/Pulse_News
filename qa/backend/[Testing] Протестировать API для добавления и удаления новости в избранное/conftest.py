@@ -9,13 +9,12 @@ TMP_DIR = tempfile.mkdtemp(prefix="pulsenews-tests-")
 os.environ["DATABASE_URL"] = f"sqlite:///{Path(TMP_DIR, 'test.db').as_posix()}"
 os.environ["SEED_ON_START"] = "false"
 os.environ["ENABLE_SCHEDULER"] = "false"
-os.environ["DEMO_MODE"] = "true"
 os.environ["SECRET_KEY"] = "test-secret-key-pulsenews-2026-at-least-32-bytes"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from backend.db.database import Base, SessionLocal, engine  # noqa: E402
-from backend.db.seed import seed_database  # noqa: E402
+from backend.db.seed import seed_database, seed_dev_accounts  # noqa: E402
 from backend.main import app  # noqa: E402
 
 
@@ -23,6 +22,7 @@ from backend.main import app  # noqa: E402
 def prepare_database():
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
+        seed_dev_accounts(db)
         seed_database(db)
     yield
 
@@ -40,14 +40,14 @@ def _login(client, email, password):
 
 @pytest.fixture()
 def user_headers(client):
-    return _login(client, "user@pulsenews.local", "Demo123!")
+    return _login(client, "user@pulsenews.local", "PnUser!7Kx9mQ2v")
 
 
 @pytest.fixture()
 def premium_headers(client):
-    return _login(client, "premium@pulsenews.local", "Demo123!")
+    return _login(client, "premium@pulsenews.local", "PnPremium!4Rt8wZ3n")
 
 
 @pytest.fixture()
 def admin_headers(client):
-    return _login(client, "admin@pulsenews.local", "Admin123!")
+    return _login(client, "admin@pulsenews.local", "PnAdmin!6Hs2yL9c")

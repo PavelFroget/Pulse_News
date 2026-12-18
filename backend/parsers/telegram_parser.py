@@ -12,6 +12,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from backend.app.config import settings
+from backend.parsers import url_guard
 
 logger = logging.getLogger("pulsenews.telegram_parser")
 
@@ -49,11 +50,10 @@ def parse_telegram_detailed(channel: str) -> Tuple[List[Dict], Dict]:
     try:
         with httpx.Client(
             timeout=settings.DEFAULT_PARSE_TIMEOUT,
-            follow_redirects=True,
+            follow_redirects=False,
             headers=DEFAULT_HEADERS,
-            verify=False,
         ) as client:
-            response = client.get(url)
+            response = url_guard.safe_http_get(client, url)
             if response.status_code == 429:
                 logger.warning("Telegram rate limit (429) on %s", handle)
                 return [], {

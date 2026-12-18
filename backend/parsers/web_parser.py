@@ -20,6 +20,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from backend.app.config import settings
+from backend.parsers import url_guard
 
 logger = logging.getLogger("pulsenews.web_parser")
 
@@ -296,11 +297,10 @@ def _fetch(url: str, timeout: Optional[int] = None) -> Optional[httpx.Response]:
     try:
         with httpx.Client(
             timeout=timeout_sec,
-            follow_redirects=True,
+            follow_redirects=False,
             headers=DEFAULT_HEADERS,
-            verify=False,
         ) as client:
-            response = client.get(url)
+            response = url_guard.safe_http_get(client, url)
             if response.status_code != 200:
                 logger.warning("HTTP %s for URL: %s", response.status_code, url)
                 return None

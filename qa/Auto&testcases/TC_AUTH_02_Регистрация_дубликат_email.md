@@ -14,7 +14,7 @@
 ---
 
 ## 3. Тестовые данные (Test Data)
-- Email: `user@pulsenews.local`, пароль: `Demo123!`, `consent: true`
+- Email: `user@pulsenews.local`, пароль: `PnUser!7Kx9mQ2v`, `consent: true`
 
 ---
 

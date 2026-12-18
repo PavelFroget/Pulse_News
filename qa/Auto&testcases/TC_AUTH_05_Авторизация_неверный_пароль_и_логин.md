@@ -14,7 +14,7 @@
 ---
 
 ## 3. Тестовые данные (Test Data)
-- 1. `{"email": "user@pulsenews.local", "password": "WrongPass999!"}`; 2. `{"email": "ghost_user@test.local", "password": "Demo123!"}`
+- 1. `{"email": "user@pulsenews.local", "password": "WrongPass999!"}`; 2. `{"email": "ghost_user@test.local", "password": "PnUser!7Kx9mQ2v"}`
 
 ---
 

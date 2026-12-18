@@ -40,7 +40,20 @@ def update_language(language_id: int, payload: LanguageUpdate, db: Session = Dep
     language = db.query(Language).filter(Language.id == language_id).first()
     if not language:
         raise HTTPException(status_code=404, detail="Язык не найден")
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    data = payload.model_dump(exclude_unset=True)
+    new_name = data["name"] if data.get("name") is not None else language.name
+    new_code = data["code"] if data.get("code") is not None else language.code
+    duplicate = (
+        db.query(Language)
+        .filter(
+            Language.id != language.id,
+            (Language.name == new_name) | (Language.code == new_code),
+        )
+        .first()
+    )
+    if duplicate:
+        raise HTTPException(status_code=400, detail="Язык с таким названием или кодом уже существует")
+    for key, value in data.items():
         setattr(language, key, value)
     db.commit()
     db.refresh(language)

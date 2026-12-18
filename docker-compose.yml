@@ -8,13 +8,16 @@ services:
     container_name: pulsenews-backend
     environment:
       DATABASE_URL: sqlite:////data/news.db
-      SECRET_KEY: ${SECRET_KEY:-pulsenews-compose-secret-change-me-2026}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      ENV: ${ENV:-development}
       SEED_ON_START: "true"
       ENABLE_SCHEDULER: "true"
       ENABLE_TELEGRAM_PARSING: ${ENABLE_TELEGRAM_PARSING:-false}
-      DEMO_MODE: "true"
-      CORS_ORIGINS: "*"
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
       ACCESS_TOKEN_EXPIRE_MINUTES: "60"
+      ML_RATE_LIMIT_ENABLED: ${ML_RATE_LIMIT_ENABLED:-true}
+      ML_RATE_LIMIT_PER_MINUTE: ${ML_RATE_LIMIT_PER_MINUTE:-60}
     volumes:
       - news_data:/data
     ports:

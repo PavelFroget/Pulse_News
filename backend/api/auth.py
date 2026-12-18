@@ -2,7 +2,7 @@ import secrets
 from datetime import datetime, timedelta
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
@@ -12,7 +12,6 @@ from backend.app.schemas import (
     PasswordChangeRequest,
     PasswordResetConfirm,
     PasswordResetRequest,
-    RefreshRequest,
     SessionOut,
     TokenPair,
     TokenResponse,
@@ -22,37 +21,94 @@ from backend.app.schemas import (
 )
 from backend.app.security import (
     create_user_session,
-    decode_token,
     get_current_user,
     hash_password,
     hash_token,
-    oauth2_scheme,
+    revoke_refresh_session,
     revoke_user_sessions,
     rotate_refresh_token,
     validate_password_strength,
     verify_password,
+    require_admin,
 )
 from backend.db.database import get_db
 from backend.db.models import PasswordResetToken, Role, User, UserConsent, UserPreference, UserSession
 
 router = APIRouter(prefix="/auth", tags=["Авторизация"])
 
+REFRESH_COOKIE_NAME = "refresh_token"
+CSRF_COOKIE_NAME = "csrf_token"
+CSRF_HEADER_NAME = "X-CSRF-Token"
+COOKIE_PATH = f"{settings.API_PREFIX}/auth"
+CSRF_COOKIE_PATH = "/"
+COOKIE_SAMESITE = "lax"
+
 
 def _device(request: Request) -> str:
     return (request.headers.get("user-agent") or "unknown")[:255]
 
 
-def _token_response(user: User, access: str, refresh: str) -> TokenResponse:
+def _cookie_max_age() -> int:
+    return int(settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60)
+
+
+def _set_auth_cookies(response: Response, refresh_token: str) -> None:
+    """Stores refresh token in an HttpOnly cookie and issues a CSRF double-submit token."""
+    max_age = _cookie_max_age()
+    secure = settings.cookie_secure
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=refresh_token,
+        max_age=max_age,
+        path=COOKIE_PATH,
+        httponly=True,
+        secure=secure,
+        samesite=COOKIE_SAMESITE,
+    )
+    # CSRF cookie is intentionally readable by frontend JS on any page (double-submit pattern).
+    response.set_cookie(
+        key=CSRF_COOKIE_NAME,
+        value=secrets.token_urlsafe(32),
+        max_age=max_age,
+        path=CSRF_COOKIE_PATH,
+        httponly=False,
+        secure=secure,
+        samesite=COOKIE_SAMESITE,
+    )
+
+
+def _clear_auth_cookies(response: Response) -> None:
+    secure = settings.cookie_secure
+    for key, httponly, path in (
+        (REFRESH_COOKIE_NAME, True, COOKIE_PATH),
+        (CSRF_COOKIE_NAME, False, CSRF_COOKIE_PATH),
+    ):
+        response.delete_cookie(
+            key=key,
+            path=path,
+            httponly=httponly,
+            secure=secure,
+            samesite=COOKIE_SAMESITE,
+        )
+
+
+def _verify_csrf(request: Request) -> None:
+    cookie_value = request.cookies.get(CSRF_COOKIE_NAME)
+    header_value = request.headers.get(CSRF_HEADER_NAME)
+    if not cookie_value or not header_value or not secrets.compare_digest(cookie_value, header_value):
+        raise HTTPException(status_code=403, detail="Недействительный CSRF-токен")
+
+
+def _token_response(user: User, access: str) -> TokenResponse:
     return TokenResponse(
         access_token=access,
         token_type="bearer",
-        refresh_token=refresh,
         user=UserOut.model_validate(user),
     )
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: UserRegister, request: Request, db: Session = Depends(get_db)):
+def register(payload: UserRegister, request: Request, response: Response, db: Session = Depends(get_db)):
     if not payload.consent:
         raise HTTPException(status_code=400, detail="Необходимо согласие на обработку персональных данных")
     validate_password_strength(payload.password)
@@ -90,17 +146,19 @@ def register(payload: UserRegister, request: Request, db: Session = Depends(get_
             terms_version="2026-01",
             personal_data_consent=True,
             marketing_consent=False,
+            ip_hash=hash_token(login_rate_limiter.get_client_ip(request)),
         )
     )
     db.commit()
     db.refresh(user)
 
     access, refresh = create_user_session(db, user, _device(request))
-    return _token_response(user, access, refresh)
+    _set_auth_cookies(response, refresh)
+    return _token_response(user, access)
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: UserLogin, request: Request, db: Session = Depends(get_db)):
+def login(payload: UserLogin, request: Request, response: Response, db: Session = Depends(get_db)):
     login_rate_limiter.check_rate_limit(request, payload.email)
 
     user = db.query(User).filter(User.email == payload.email.lower()).first()
@@ -116,25 +174,40 @@ def login(payload: UserLogin, request: Request, db: Session = Depends(get_db)):
 
     login_rate_limiter.record_success(request, payload.email)
     access, refresh = create_user_session(db, user, _device(request))
-    return _token_response(user, access, refresh)
+    _set_auth_cookies(response, refresh)
+    return _token_response(user, access)
 
 
 @router.post("/refresh", response_model=TokenPair)
-def refresh_token(payload: RefreshRequest, db: Session = Depends(get_db)):
-    access, refresh = rotate_refresh_token(db, payload.refresh_token)
-    return TokenPair(access_token=access, refresh_token=refresh)
+def refresh_token(request: Request, response: Response, db: Session = Depends(get_db)):
+    _verify_csrf(request)
+    token = request.cookies.get(REFRESH_COOKIE_NAME)
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Требуется refresh-токен",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    access, refresh = rotate_refresh_token(db, token)
+    _set_auth_cookies(response, refresh)
+    return TokenPair(access_token=access, token_type="bearer")
 
 
 @router.post("/logout")
 def logout(
+    request: Request,
+    response: Response,
     all_devices: bool = False,
-    token: str = Depends(oauth2_scheme),
-    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    session_id = None if all_devices else int(decode_token(token)["sid"])
-    revoked = revoke_user_sessions(db, current_user.id, session_id)
-    db.commit()
+    _verify_csrf(request)
+    token = request.cookies.get(REFRESH_COOKIE_NAME)
+    revoked = 0
+    if token:
+        revoked = revoke_refresh_session(db, token, all_devices=all_devices)
+        if revoked:
+            db.commit()
+    _clear_auth_cookies(response)
     return {"message": "Сессия завершена", "revoked_sessions": revoked}
 
 
@@ -236,10 +309,6 @@ def request_password_reset(payload: PasswordResetRequest, db: Session = Depends(
         )
     )
     db.commit()
-
-    if settings.DEMO_MODE:
-        response["reset_token"] = raw_token
-        response["expires_in_minutes"] = 15
     return response
 
 
@@ -274,6 +343,6 @@ def confirm_password_reset(payload: PasswordResetConfirm, request: Request, db: 
 
 
 @router.get("/rate-limit-status")
-def get_rate_limit_status():
+def get_rate_limit_status(_=Depends(require_admin)):
     """Возвращает статистику защиты от перебора паролей."""
     return login_rate_limiter.get_stats()

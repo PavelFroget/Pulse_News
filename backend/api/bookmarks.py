@@ -5,7 +5,8 @@ from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import desc
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, joinedload
 
 from backend.app.schemas import BookmarkCreate, BookmarkOut, NewsOut
 from backend.app.security import get_current_user
@@ -14,12 +15,30 @@ from backend.db.models import Bookmark, News, User
 
 router = APIRouter(prefix="/bookmarks", tags=["Закладки"])
 
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_safe(value):
+    if isinstance(value, str) and value:
+        stripped = value.lstrip(" \t\r\n")
+        if stripped and (stripped[0] in _CSV_FORMULA_PREFIXES or value[0] in _CSV_FORMULA_PREFIXES):
+            return "'" + value
+    return value
+
+
+def _bookmark_query(db: Session, user_id: int):
+    return db.query(Bookmark).options(
+        joinedload(Bookmark.news).joinedload(News.source),
+        joinedload(Bookmark.news).joinedload(News.category),
+        joinedload(Bookmark.news).joinedload(News.region),
+        joinedload(Bookmark.news).selectinload(News.tags),
+    ).filter(Bookmark.user_id == user_id)
+
 
 @router.get("", response_model=List[BookmarkOut])
 def list_bookmarks(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     rows = (
-        db.query(Bookmark)
-        .filter(Bookmark.user_id == current_user.id)
+        _bookmark_query(db, current_user.id)
         .order_by(desc(Bookmark.created_at))
         .all()
     )
@@ -56,7 +75,18 @@ def add_bookmark(
 
     bookmark = Bookmark(user_id=current_user.id, news_id=payload.news_id)
     db.add(bookmark)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = (
+            db.query(Bookmark)
+            .filter(Bookmark.user_id == current_user.id, Bookmark.news_id == payload.news_id)
+            .first()
+        )
+        if existing:
+            return {"message": "Новость уже в закладках", "id": existing.id, "created": False}
+        raise HTTPException(status_code=409, detail="Не удалось добавить закладку")
     db.refresh(bookmark)
     return {"message": "Добавлено в закладки", "id": bookmark.id, "created": True}
 
@@ -90,8 +120,7 @@ def export_bookmarks(
         raise HTTPException(status_code=403, detail="Экспорт доступен на тарифах Premium и Admin")
 
     rows = (
-        db.query(Bookmark)
-        .filter(Bookmark.user_id == current_user.id)
+        _bookmark_query(db, current_user.id)
         .order_by(desc(Bookmark.created_at))
         .limit(1000)
         .all()
@@ -117,7 +146,9 @@ def export_bookmarks(
             fieldnames=["id", "title", "snippet", "source", "category", "url", "published_at", "saved_at"],
         )
         writer.writeheader()
-        writer.writerows(data)
+        writer.writerows(
+            [{key: _csv_safe(value) for key, value in row.items()} for row in data]
+        )
         return Response(
             content="\ufeff" + buffer.getvalue(),
             media_type="text/csv; charset=utf-8",

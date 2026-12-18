@@ -43,6 +43,18 @@ def update_category(category_id: int, payload: CategoryUpdate, db: Session = Dep
     data = payload.model_dump(exclude_unset=True)
     if "slug" in data and data["slug"]:
         data["slug"] = data["slug"].lower()
+    new_name = data["name"] if data.get("name") is not None else category.name
+    new_slug = data["slug"] if data.get("slug") is not None else category.slug
+    duplicate = (
+        db.query(Category)
+        .filter(
+            Category.id != category.id,
+            (Category.name == new_name) | (Category.slug == new_slug),
+        )
+        .first()
+    )
+    if duplicate:
+        raise HTTPException(status_code=400, detail="Категория с таким названием или slug уже существует")
     for key, value in data.items():
         setattr(category, key, value)
     db.commit()
