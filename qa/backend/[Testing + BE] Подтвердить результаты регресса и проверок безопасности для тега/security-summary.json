@@ -1,0 +1,99 @@
+{
+  "generated_at_utc": "2026-12-19T00:15:00Z",
+  "tag": "v1.0.0",
+  "tag_commit": "715b452905f3129bf281b7684e4f5b687e48af43",
+  "automated_security_tests": {
+    "tests": 145,
+    "passed": 145,
+    "failed": 0,
+    "scope": "auth, auth access, cloud auth, API boundaries, rate limiter, load guards, admin access, security hardening SEC-001..SEC-006"
+  },
+  "gitleaks": {
+    "version": "8.30.1",
+    "mode": "redact=100",
+    "tree_scan_tag": {
+      "target": "clean git archive of 715b452905f3129bf281b7684e4f5b687e48af43",
+      "bytes_scanned": 1731512,
+      "findings": 0
+    },
+    "history_scan": {
+      "commits_scanned": 77,
+      "bytes_scanned": 4787386,
+      "findings": 2,
+      "known_findings": [
+        {
+          "rule": "generic-api-key",
+          "commit": "2d26cb181fdc3ef1070ce12a2721c300b45647a4",
+          "file": "qa/backend/[Testing] Оформление подписки и оплата/conftest.py",
+          "line": 11,
+          "classification": "historical local QA test key; not present in tag tree; not an external secret"
+        },
+        {
+          "rule": "generic-api-key",
+          "commit": "2d26cb181fdc3ef1070ce12a2721c300b45647a4",
+          "file": "qa/backend/[Testing] Оформление подписки и оплата/subscription.config.js",
+          "line": 15,
+          "classification": "historical local QA test key; not present in tag tree; not an external secret"
+        }
+      ]
+    }
+  },
+  "git_hygiene": {
+    "ignored_sensitive_paths_checked": [
+      ".env",
+      "backend/.env.local",
+      "frontend/.env.production",
+      "backend/parser.session",
+      "deploy/yandex-cloud/infra/terraform.tfstate"
+    ],
+    "all_ignored": true,
+    "tracked_files": 333,
+    "tracked_env_files": ["backend/.env.example"],
+    "tracked_private_key_or_session_files": 0
+  },
+  "pip_audit": {
+    "scope": "backend/requirements.txt resolved dependencies",
+    "dependencies_checked": 48,
+    "vulnerable_packages": 1,
+    "critical": 0,
+    "findings": [
+      {
+        "package": "soupsieve",
+        "version": "2.10",
+        "severity_note": "ReDoS in CSS selectors with descendant combinators on untrusted HTML; fixed versions 3.0.2/4.0.0 not published in available PyPI index (latest 2.10)",
+        "vulns": [
+          { "id": "CVE-2026-126190", "alias": "GHSA-mmhr-3c5m-f64f", "fix_versions": ["4.0.0"] },
+          { "id": "CVE-2026-126193", "alias": "GHSA-7g44-g9rc-x53w", "fix_versions": ["3.0.2"] },
+          { "id": "CVE-2026-126191", "alias": "GHSA-6655-6qjp-jx7x", "fix_versions": ["3.0.2"] }
+        ]
+      }
+    ]
+  },
+  "npm_audit": {
+    "scope": "frontend production dependencies (npm audit --omit=dev)",
+    "metadata": { "info": 0, "low": 0, "moderate": 1, "high": 1, "critical": 0, "total": 2 },
+    "findings": [
+      {
+        "package": "react-router",
+        "severity": "high",
+        "direct": false,
+        "range": "6.0.0 - 7.18.2",
+        "advisories": [
+          "GHSA-wrjc-x8rr-h8h6 open redirect via backslash in Link/useNavigate",
+          "GHSA-337j-9hxr-rhxg constructor injection in deserializeErrors() SSR hydration",
+          "GHSA-7m2v-44vx-v55w open redirect via tab character in redirect()",
+          "GHSA-x8j4-g9rr-8j87 ReDoS in matchPath/matchRoutes trailing-slash handling"
+        ],
+        "risk_note": "Client-side SPA routing only; SSR/hydration not used; routes and links are static; no server-side exposure. Requires major upgrade to react-router-dom 7.18.3+."
+      },
+      {
+        "package": "react-router-dom",
+        "severity": "moderate",
+        "direct": true,
+        "via": ["react-router"]
+      }
+    ]
+  },
+  "audits_referenced": ["info/audit-secrets.md", "info/security-audit-30.md"],
+  "critical_findings": 0
+}

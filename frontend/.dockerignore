@@ -1,3 +1,15 @@
 node_modules
 dist
 npm-debug.log
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/id_rsa
+**/id_ed25519
+**/*.session*
+**/*service-account*.json
+**/*credentials*.json
+**/yc-key.json

@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, Response
+from types import SimpleNamespace
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlalchemy.exc import SQLAlchemyError
 
 from backend.app.rate_limiter import ml_rate_limiter
 from backend.app.schemas import (
@@ -9,6 +12,11 @@ from backend.app.schemas import (
     MLSimHashRequest,
     MLSimHashResponse,
 )
+from backend.app.security import _resolve_user, access_token_scheme, decode_token
+from backend.app.user_rate_limit import enforce_user_rate_limit
+from backend.db import database
+from backend.db.models import User
+from backend.db.session import DatabaseUnavailable
 from backend.ml_models.service import (
     analyze,
     compute_simhash,
@@ -16,15 +24,57 @@ from backend.ml_models.service import (
     is_near_duplicate,
     ml_circuit_breaker,
 )
-from backend.app.security import get_current_user
-from backend.db.models import User
+
+
+def _unauthorized(detail: str = "Недействительный токен или сессия завершена") -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail=detail,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+def _stateless_user(payload: dict):
+    """Build the minimal user identity for ML calls while the database is unavailable."""
+    try:
+        user_id = int(payload["sub"])
+        int(payload["sid"])
+    except (KeyError, TypeError, ValueError):
+        raise _unauthorized() from None
+    return SimpleNamespace(id=user_id, role=SimpleNamespace(name=payload.get("role", "user")))
+
+
+def _authenticate_ml_user(request: Request, token: str | None):
+    if not token:
+        raise _unauthorized("Требуется авторизация в системе")
+    payload = decode_token(token)
+    fallback_user = _stateless_user(payload)
+    # ML stays available during a database outage using the short-lived signed access token.
+    if getattr(request.app.state, "initializing", False):
+        return fallback_user
+
+    db = None
+    try:
+        db = database.SessionLocal()
+        user = _resolve_user(token, db)
+        if not user:
+            raise _unauthorized()
+        enforce_user_rate_limit(db, user.id)
+        return user
+    except (DatabaseUnavailable, SQLAlchemyError):
+        return fallback_user
+    finally:
+        if db is not None:
+            db.close()
 
 
 def require_ml_access(
     response: Response,
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    token: str | None = Depends(access_token_scheme),
 ) -> User:
     """Authenticates the caller and applies a per-user sliding-window rate limit."""
+    current_user = _authenticate_ml_user(request, token)
     limit, remaining = ml_rate_limiter.consume(f"user:{current_user.id}")
     if limit:
         response.headers["X-RateLimit-Limit"] = str(limit)

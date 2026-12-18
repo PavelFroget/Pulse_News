@@ -1,14 +1,15 @@
 """API router for news parser diagnostics, testing and controls."""
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
+from backend.app.schemas import TelegramMetadata
 from backend.app.security import require_admin
 from backend.db.database import get_db
-from backend.db.models import News, Source, User
+from backend.db.models import News, Source
 from backend.parsers import runner
 
 router = APIRouter(prefix="/parser", tags=["Парсер новостей"])
@@ -67,9 +68,10 @@ class ParsedNewsPreview(BaseModel):
     tags: List[str]
     clickbait_score: float
     is_explicit: bool
-    status: str  # preview | inserted | duplicate
+    status: str  # preview | inserted | duplicate | updated
     saved_news_id: Optional[int] = None
     is_duplicate: bool = False
+    telegram_metadata: Optional[TelegramMetadata] = None
 
 
 class ParserTestOut(BaseModel):
@@ -91,6 +93,7 @@ class RunResultItem(BaseModel):
     fetched: Optional[int] = 0
     created: Optional[int] = 0
     duplicates: Optional[int] = 0
+    deleted: int = 0
     skipped: Optional[bool] = False
     reason: Optional[str] = None
     error: Optional[str] = None
@@ -101,6 +104,7 @@ class RunSummaryOut(BaseModel):
     sources_skipped_telegram: int = 0
     created: int
     duplicates: int = 0
+    deleted: int = 0
     results: List[Dict[str, Any]]
 
 

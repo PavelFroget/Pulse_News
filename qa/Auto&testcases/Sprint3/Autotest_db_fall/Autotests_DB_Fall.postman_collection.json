@@ -1,0 +1,156 @@
+{
+    "info": {
+        "name": "PulseNews — Недоступность и восстановление БД (Sprint 3)",
+        "description": "Запускайте папки по отдельности: до сбоя, при блокировке отдельной тестовой SQLite и после снятия блокировки. Коллекция проверяет HTTP-контракт и не изменяет состояние БД. Инструкция — в README.md.",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "auth": { "type": "noauth" },
+    "variable": [
+        { "key": "base_url", "value": "http://127.0.0.1:8001", "type": "string" }
+    ],
+    "event": [
+        {
+            "listen": "test",
+            "script": {
+                "type": "text/javascript",
+                "exec": [
+                    "pm.test('Content-Type: application/json', function () {",
+                    "    const type = pm.response.headers.get('Content-Type') || '';",
+                    "    pm.expect(type.split(';')[0].trim().toLowerCase()).to.equal('application/json');",
+                    "});"
+                ]
+            }
+        }
+    ],
+    "item": [
+        {
+            "name": "01. До сбоя",
+            "item": [
+                {
+                    "name": "01 — Health: БД доступна",
+                    "request": {
+                        "method": "GET",
+                        "description": "### Предусловия\nТестовый API запущен, SQLite не заблокирована.\n\n### Приоритет\nP1 — контроль исходного состояния.\n\n### Шаги\nОтправить GET /api/health.\n\n### Ожидаемый результат\nHTTP 200, JSON содержит `db: up` и `status: ok`.\n\n### Фактический результат\nФиксируется в Runner.",
+                        "url": "{{base_url}}/api/health"
+                    },
+                    "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+                        "pm.test('HTTP 200 OK', function () { pm.response.to.have.status(200); });",
+                        "pm.test('Health: db=up, status=ok', function () {",
+                        "    pm.expect(pm.response.json()).to.include({ db: 'up', status: 'ok' });",
+                        "});"
+                    ] } }]
+                }
+            ]
+        },
+        {
+            "name": "02. БД недоступна",
+            "item": [
+                {
+                    "name": "02 — Health: БД недоступна",
+                    "request": {
+                        "method": "GET",
+                        "description": "### Предусловия\nAPI запущен, отдельная тестовая SQLite удерживается в эксклюзивной блокировке.\n\n### Приоритет\nP1 — мониторинг сбоя.\n\n### Шаги\nОтправить GET /api/health при активной блокировке.\n\n### Ожидаемый результат\nHTTP 503 и точное JSON-тело `{\"db\":\"down\"}` без статистики и технических деталей.\n\n### Фактический результат\nФиксируется в Runner.",
+                        "url": "{{base_url}}/api/health"
+                    },
+                    "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+                        "pm.test('HTTP 503 Service Unavailable', function () { pm.response.to.have.status(503); });",
+                        "pm.test('JSON содержит только db=down', function () {",
+                        "    pm.expect(pm.response.json()).to.deep.equal({ db: 'down' });",
+                        "});"
+                    ] } }]
+                },
+                {
+                    "name": "03 — Новости: контролируемая ошибка",
+                    "request": {
+                        "method": "GET",
+                        "description": "### Предусловия\nAPI запущен, тестовая SQLite заблокирована.\n\n### Приоритет\nP1 — основной пользовательский сценарий.\n\n### Шаги\nОтправить GET /api/news при активной блокировке.\n\n### Ожидаемый результат\nHTTP 503; в JSON только `detail: База данных временно недоступна`, без ленты и технических деталей.\n\n### Фактический результат\nФиксируется в Runner.",
+                        "url": "{{base_url}}/api/news"
+                    },
+                    "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+                        "pm.test('HTTP 503 Service Unavailable', function () { pm.response.to.have.status(503); });",
+                        "pm.test('Возвращено только безопасное сообщение об ошибке', function () {",
+                        "    pm.expect(pm.response.json()).to.deep.equal({ detail: 'База данных временно недоступна' });",
+                        "});"
+                    ] } }]
+                },
+                {
+                    "name": "04 — Теги: контролируемая ошибка",
+                    "request": {
+                        "method": "GET",
+                        "description": "### Предусловия\nAPI запущен, тестовая SQLite заблокирована.\n\n### Приоритет\nP1 — единый контракт обработки ошибки БД.\n\n### Шаги\nОтправить GET /api/tags при активной блокировке.\n\n### Ожидаемый результат\nHTTP 503; в JSON только `detail: База данных временно недоступна`, без тегов и технических деталей.\n\n### Фактический результат\nФиксируется в Runner.",
+                        "url": "{{base_url}}/api/tags"
+                    },
+                    "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+                        "pm.test('HTTP 503 Service Unavailable', function () { pm.response.to.have.status(503); });",
+                        "pm.test('Возвращено только безопасное сообщение об ошибке', function () {",
+                        "    pm.expect(pm.response.json()).to.deep.equal({ detail: 'База данных временно недоступна' });",
+                        "});"
+                    ] } }]
+                },
+                {
+                    "name": "05 — API продолжает отвечать без БД",
+                    "request": {
+                        "method": "GET",
+                        "description": "### Предусловия\nAPI запущен, тестовая SQLite заблокирована.\n\n### Приоритет\nP1 — отличить сбой БД от остановки всего API.\n\n### Шаги\nОтправить GET / при активной блокировке.\n\n### Ожидаемый результат\nHTTP 200; JSON содержит `service: PulseNews API`.\n\n### Фактический результат\nФиксируется в Runner.",
+                        "url": "{{base_url}}/"
+                    },
+                    "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+                        "pm.test('HTTP 200 OK', function () { pm.response.to.have.status(200); });",
+                        "pm.test('Отвечает PulseNews API', function () {",
+                        "    pm.expect(pm.response.json()).to.have.property('service', 'PulseNews API');",
+                        "});"
+                    ] } }]
+                }
+            ]
+        },
+        {
+            "name": "03. После восстановления",
+            "item": [
+                {
+                    "name": "06 — Health: БД снова доступна",
+                    "request": {
+                        "method": "GET",
+                        "description": "### Предусловия\nБлокировка снята, процесс API не перезапускался.\n\n### Приоритет\nP1 — восстановление доступа к БД.\n\n### Шаги\nОтправить GET /api/health после снятия блокировки.\n\n### Ожидаемый результат\nHTTP 200, JSON содержит `db: up` и `status: ok`.\n\n### Фактический результат\nФиксируется в Runner.",
+                        "url": "{{base_url}}/api/health"
+                    },
+                    "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+                        "pm.test('HTTP 200 OK', function () { pm.response.to.have.status(200); });",
+                        "pm.test('Health: db=up, status=ok', function () {",
+                        "    pm.expect(pm.response.json()).to.include({ db: 'up', status: 'ok' });",
+                        "});"
+                    ] } }]
+                },
+                {
+                    "name": "07 — Новости: лента снова доступна",
+                    "request": {
+                        "method": "GET",
+                        "description": "### Предусловия\nБлокировка снята, процесс API не перезапускался.\n\n### Приоритет\nP1 — восстановление основного сценария.\n\n### Шаги\nОтправить GET /api/news после снятия блокировки.\n\n### Ожидаемый результат\nHTTP 200; JSON содержит массив `items` и неотрицательное целое `total`. Пустая лента допустима.\n\n### Фактический результат\nФиксируется в Runner.",
+                        "url": "{{base_url}}/api/news"
+                    },
+                    "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+                        "pm.test('HTTP 200 OK', function () { pm.response.to.have.status(200); });",
+                        "pm.test('Возвращён JSON ленты: items и total', function () {",
+                        "    const body = pm.response.json();",
+                        "    pm.expect(body.items).to.be.an('array');",
+                        "    pm.expect(Number.isInteger(body.total) && body.total >= 0).to.equal(true);",
+                        "});"
+                    ] } }]
+                },
+                {
+                    "name": "08 — Теги: список снова доступен",
+                    "request": {
+                        "method": "GET",
+                        "description": "### Предусловия\nБлокировка снята, процесс API не перезапускался.\n\n### Приоритет\nP1 — восстановление чтения справочника.\n\n### Шаги\nОтправить GET /api/tags после снятия блокировки.\n\n### Ожидаемый результат\nHTTP 200 и JSON-массив; пустой массив допустим.\n\n### Фактический результат\nФиксируется в Runner.",
+                        "url": "{{base_url}}/api/tags"
+                    },
+                    "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+                        "pm.test('HTTP 200 OK', function () { pm.response.to.have.status(200); });",
+                        "pm.test('Возвращён JSON-массив тегов', function () {",
+                        "    pm.expect(pm.response.json()).to.be.an('array');",
+                        "});"
+                    ] } }]
+                }
+            ]
+        }
+    ]
+}

@@ -13,6 +13,8 @@ from sqlalchemy.orm import Session
 
 from backend.app.security import hash_password, verify_password
 from backend.db.models import (
+    Plan,
+    Subscription,
     Bookmark,
     Category,
     Language,
@@ -92,7 +94,7 @@ SOURCES = [
     ("web", "https://edition.cnn.com", "CNN", 20, 0.92, "США"),
     ("web", "https://www.wired.com", "Wired", 45, 0.89, "США"),
     # Telegram-каналы (toggleable)
-    ("telegram", "https://t.me/durov_code", "Код Дурова", 15, 0.78, "Россия"),
+    ("telegram", "https://t.me/kod_ru", "Код Дурова", 15, 0.78, "Россия"),
     ("telegram", "https://t.me/telegram", "Telegram News", 60, 0.85, "Мир"),
 ]
 
@@ -299,9 +301,9 @@ def _build_content(title: str, category: str) -> str:
         f"Объём инвестиций оценивается в несколько миллиардов рублей, часть средств может быть предоставлена в рамках государственной программы."
     )
     third = (
-        f"По словам представителей отрасли, ключевое значение имеет не только сам запуск, но и последующая эксплуатация: "
-        f"от качества поддержки и обучения персонала зависит, насколько быстро решение выйдет на проектную мощность. "
-        f"Опрошенные эксперты не исключают, что часть заявленных показателей будет скорректирована по итогам первого года."
+        "По словам представителей отрасли, ключевое значение имеет не только сам запуск, но и последующая эксплуатация: "
+        "от качества поддержки и обучения персонала зависит, насколько быстро решение выйдет на проектную мощность. "
+        "Опрошенные эксперты не исключают, что часть заявленных показателей будет скорректирована по итогам первого года."
     )
     return f"{INTROS[category]}\n\n{second}\n\n{third} {OUTROS[category]}"
 
@@ -345,7 +347,7 @@ def _seed_catalog(db: Session) -> dict:
                     access_method="scraper",
                 )
             )
-    db.commit()
+    db.flush()
 
     return {
         "roles": {role.name: role.id for role in db.query(Role).all()},
@@ -405,6 +407,7 @@ def seed_dev_accounts(db: Session) -> dict:
     Intended only for local development and tests. Production seeding is blocked in
     ``scripts/seed_dev.py`` when ``ENV=production``.
     """
+    seed_plans(db)
     role_ids = _ensure_roles(db)
     created = []
     existing = []
@@ -448,6 +451,33 @@ def seed_dev_accounts(db: Session) -> dict:
             )
         )
         created.append(email)
+    premium = db.query(User).filter(User.email == "premium@pulsenews.local").first()
+    if premium:
+        now = datetime.utcnow()
+        subscription = (
+            db.query(Subscription)
+            .filter(Subscription.user_id == premium.id)
+            .order_by(Subscription.created_at.desc())
+            .first()
+        )
+        if subscription is None:
+            db.add(
+                Subscription(
+                    id="dev-premium",
+                    user_id=premium.id,
+                    owner_slot=premium.id,
+                    plan_id="monthly",
+                    started_at=now,
+                    expires_at=now + timedelta(days=3650),
+                    auto_renew=True,
+                )
+            )
+        elif not subscription.expires_at or subscription.expires_at <= now:
+            subscription.plan_id = "monthly"
+            subscription.started_at = subscription.started_at or now
+            subscription.expires_at = now + timedelta(days=3650)
+            subscription.auto_renew = True
+            subscription.owner_slot = premium.id
     db.commit()
     # When news already exists (e.g. accounts seeded after startup), give the seeded
     # user/premium accounts the same starter bookmarks and history as first-run seeding.
@@ -553,7 +583,7 @@ def _seed_news(db: Session, refs: dict) -> None:
         if index >= 120:
             break
 
-    db.commit()
+    db.flush()
 
     # Clusters: every 12th item gets one duplicate from another source.
     for position in range(10, min(len(items) - 1, 110), 12):
@@ -564,15 +594,32 @@ def _seed_news(db: Session, refs: dict) -> None:
         duplicate.canonical_news_id = canonical.id
         duplicate.title = canonical.title + " — подробности"
         duplicate.snippet = "Материал дополняет картину события и приводит комментарии участников."
-    db.commit()
+    db.flush()
 
     db.commit()
     _seed_dev_activity(db, refs)
 
 
+def seed_plans(db: Session):
+    from sqlalchemy.exc import IntegrityError
+
+    for code, name, price, period in (("monthly", "Monthly", 25000, "month"),
+                                      ("annual", "Annual", 240000, "year")):
+        if not db.get(Plan, code):
+            try:
+                with db.begin_nested():
+                    db.add(Plan(id=code, name=name, price=price, currency="RUB", period=period,
+                                features=["??????? ????????", "50 ??-??????? ? ????"]))
+            except IntegrityError:
+                if not db.get(Plan, code):
+                    raise
+
+
 def seed_database(db: Session) -> dict:
+    seed_plans(db)
     refs = _seed_catalog(db)
     _seed_news(db, refs)
+    db.commit()
     return {
         "roles": db.query(Role).count(),
         "users": db.query(User).count(),

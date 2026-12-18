@@ -4,6 +4,9 @@ from typing import Optional
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
+from sqlalchemy.exc import SQLAlchemyError
+
+from backend.db.session import DatabaseUnavailable
 from backend.app.config import settings
 
 logger = logging.getLogger("pulsenews.scheduler")
@@ -22,6 +25,8 @@ def _job() -> None:
             result.get("duplicates", 0),
             settings.ENABLE_TELEGRAM_PARSING,
         )
+    except (DatabaseUnavailable, SQLAlchemyError) as error:
+        logger.warning("Database operation failed (%s)", type(error).__name__)
     except Exception:
         logger.exception("Scheduled parsing job failed")
 

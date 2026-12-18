@@ -10,6 +10,7 @@ import {
   BILLING_PERIODS,
   LOCAL_PLANS,
   fetchMySubscription,
+  cancelSubscription,
   fetchPlans,
   formatMoney,
   formatPrice,
@@ -39,7 +40,7 @@ const FAQ_ITEMS = [
     id: 'cancel',
     question: 'Можно ли отменить подписку?',
     answer:
-      'В демо-версии нет автопродления и повторных списаний. Подписка действует один выбранный период. Вопросы отмены и возврата можно отправить на support@pulsenews.local.',
+      'Отключите автопродление на странице подписки. Премиум сохранится до конца оплаченного периода. Вопросы отмены и возврата можно отправить на support@pulsenews.local.',
   },
   {
     id: 'refund',
@@ -51,19 +52,19 @@ const FAQ_ITEMS = [
     id: 'charge',
     question: 'Когда списываются деньги?',
     answer:
-      'В учебной версии деньги не списываются. Для демонстрации месячный тариф стоит 250 ₽, годовой — 2 400 ₽ одним платежом. Месячный эквивалент годового тарифа — 200 ₽, но к оплате показывается полная стоимость года.',
+      'Первый тестовый платёж подтверждает оформление. Следующий тестовый платёж запланирован после окончания оплаченного периода, если включено автопродление.',
   },
   {
     id: 'secure',
     question: 'Безопасно ли платить?',
     answer:
-      'Это демонстрация, а не подключённый платёжный шлюз. Не вводите настоящую карту: используйте тестовую 4242 4242 4242 4242. Номер и CVC не сохраняются и не отправляются на сервер. Реальная оплата требует отдельной серверной интеграции.',
+      'Для оформления достаточно выбрать результат тестового платежа. Данные карты не запрашиваются.',
   },
   {
     id: 'after',
     question: 'Что будет после окончания подписки?',
     answer:
-      'После окончания демо-подписки страница покажет статус «Истекла» и предложит тарифы снова. Закладки и настройки сохранятся; серверная роль пользователя демо-покупкой не меняется.',
+      'После окончания подписки страница покажет статус «Истекла» и предложит тарифы снова. Закладки и настройки сохранятся; доступ к экспорту завершится.',
   },
 ]
 
@@ -124,7 +125,7 @@ function LegalBlock() {
         <div className="premium-section__head premium-section__head--stack">
           <div>
             <p className="tech-acid">legal://documents</p>
-            <h2 id="premium-legal-title" className="premium-section__title">
+            <h2 id="premium-legal-title" className="premium-section__title font-display font-bold uppercase tracking-tight">
               Правовая информация
             </h2>
             <p className="premium-section__description">
@@ -136,7 +137,7 @@ function LegalBlock() {
         <div className="premium-legal-grid">
           <article className="premium-legal-card" aria-labelledby="premium-offer-title">
             <p className="tech-acid">offer://terms</p>
-            <h3 id="premium-offer-title">Оферта</h3>
+            <h3 id="premium-offer-title" className="font-display font-bold uppercase tracking-tight">Оферта</h3>
             <p>
               Оформляя Premium, вы соглашаетесь с{' '}
               <Link to="/terms" className="link-brut">пользовательским соглашением</Link> и{' '}
@@ -144,18 +145,22 @@ function LegalBlock() {
               после подтверждения оплаты и действует выбранный период.
             </p>
             <p>
-              Стоимость и состав тарифа указаны на этой странице до подтверждения. В учебной версии
-              нет автопродления, реальных списаний и отправки чеков.
+              Стоимость и состав тарифа указаны на этой странице до подтверждения. Автопродление можно отключить на странице подписки.
             </p>
           </article>
 
           <article id="refund" className="premium-legal-card" aria-labelledby="premium-refund-title">
             <p className="tech-acid">refund://policy</p>
-            <h3 id="premium-refund-title">Возврат</h3>
+            <h3 id="premium-refund-title" className="font-display font-bold uppercase tracking-tight">Возврат</h3>
             <p>
               Запросить возврат можно в течение <strong>14 дней</strong> после оплаты, если вы не пользовались
               расширенными функциями. Напишите на{' '}
-              <a href="mailto:support@pulsenews.local" className="link-brut">support@pulsenews.local</a> с email
+              <a
+                href="mailto:support@pulsenews.local"
+                className="text-acid underline underline-offset-4 [overflow-wrap:anywhere] hover:text-ink hover:decoration-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acid"
+              >
+                support@pulsenews.local
+              </a> с email
               аккаунта и датой платежа.
             </p>
             <p>
@@ -167,8 +172,7 @@ function LegalBlock() {
 
         <p className="premium-legal-note">
           <Lock className="mr-1.5 inline h-3.5 w-3.5" aria-hidden="true" />
-          Демонстрационный проект: реальные денежные средства не списываются. Платёжные данные не передаются
-          и не сохраняются.
+          Здесь используется локальный имитатор платежей. Все суммы в рублях, списаний с карты нет.
         </p>
       </div>
     </section>
@@ -184,7 +188,7 @@ function FaqBlock({ plans }) {
         <div className="premium-section__head premium-section__head--stack">
           <div>
             <p className="tech-acid">faq://premium</p>
-            <h2 id="premium-faq-title" className="premium-section__title">
+            <h2 id="premium-faq-title" className="premium-section__title font-display font-bold uppercase tracking-tight">
               Частые вопросы
             </h2>
             <p className="premium-section__description">
@@ -215,13 +219,19 @@ function FaqBlock({ plans }) {
 }
 
 function CompareBlock() {
+  // Тарифы загружаются после первого прохода ScrollToTop.
+  const sectionRef = useRef(null)
+  useEffect(() => {
+    if (window.location.hash === '#compare') sectionRef.current?.scrollIntoView()
+  }, [])
+
   return (
-    <section id="compare" className="premium-section" aria-labelledby="premium-compare-title">
+    <section ref={sectionRef} id="compare" className="premium-section scroll-mt-24" aria-labelledby="premium-compare-title">
       <div className="container-page">
         <div className="premium-section__head premium-section__head--stack">
           <div>
             <p className="tech-acid">matrix://free_vs_premium</p>
-            <h2 id="premium-compare-title" className="premium-section__title">
+            <h2 id="premium-compare-title" className="premium-section__title font-display font-bold uppercase tracking-tight">
               Free vs Premium
             </h2>
             <p className="premium-section__description">
@@ -242,7 +252,7 @@ function BenefitsBlock() {
         <div className="premium-section__head premium-section__head--stack">
           <div>
             <p className="tech-acid">premium://benefits</p>
-            <h2 id="premium-benefits-title" className="premium-section__title">
+            <h2 id="premium-benefits-title" className="premium-section__title font-display font-bold uppercase tracking-tight">
               Что даёт Premium
             </h2>
           </div>
@@ -253,7 +263,7 @@ function BenefitsBlock() {
             return (
               <article key={benefit.title} className="premium-benefit">
                 <Icon className="premium-benefit__icon h-5 w-5" aria-hidden="true" />
-                <h3>{benefit.title}</h3>
+                <h3 className="font-display font-bold uppercase tracking-tight">{benefit.title}</h3>
                 <p>{benefit.text}</p>
               </article>
             )
@@ -275,7 +285,19 @@ function Extras({ plans = LOCAL_PLANS }) {
   )
 }
 
-function ActiveSubscription({ subscription, plans }) {
+function ActiveSubscription({ subscription, plans, onCancel, user }) {
+  const [cancelError, setCancelError] = useState('')
+  const [canceling, setCanceling] = useState(false)
+  async function cancel() {
+    setCanceling(true)
+    try {
+      onCancel(await cancelSubscription(user))
+    } catch (err) {
+      setCancelError(err.message)
+    } finally {
+      setCanceling(false)
+    }
+  }
   const plan = getPlan(subscription.plan_id)
   const left = daysLeft(subscription.expires_at)
   const statusLabel = subscription.status === 'expired' ? 'Истекла' : 'Активна'
@@ -286,8 +308,10 @@ function ActiveSubscription({ subscription, plans }) {
         <div className="premium-active__head">
           <div>
             <p className="tech-acid">subscription://active</p>
-            <h1 id="active-subscription-title" className="premium-active__title">
-              Ваша подписка активна
+            <h1 id="active-subscription-title" className="premium-active__title font-display font-bold uppercase tracking-tight">
+              <span className="glitch" data-text="Ваша подписка активна">
+                Ваша подписка активна
+              </span>
             </h1>
             <p className="premium-active__description">
               Повторная покупка не нужна. Сведения о подписке доступны в личном кабинете.
@@ -301,10 +325,10 @@ function ActiveSubscription({ subscription, plans }) {
         <div className="premium-active__grid">
           <article className="premium-active-card">
             <div className="premium-active-card__top">
-              <span className="tech-acid">{subscription.source === 'role' ? 'role://premium' : 'plan://current'}</span>
+              <span className="tech-acid">plan://current</span>
               <span className="badge-brand">Premium</span>
             </div>
-            <h2>{subscription.plan_name || plan.name}</h2>
+            <h2 className="font-display font-bold uppercase tracking-tight">{subscription.plan_name || plan.name}</h2>
             <p className="premium-active-card__price">{formatSubscriptionPrice(subscription)}</p>
 
             <dl className="premium-active-details">
@@ -331,7 +355,7 @@ function ActiveSubscription({ subscription, plans }) {
               </div>
               <div>
                 <dt>Автопродление</dt>
-                <dd>{subscription.source === 'role' ? 'Нет данных' : subscription.auto_renew ? 'Включено' : 'Выключено'}</dd>
+                <dd>{subscription.auto_renew ? 'Включено' : 'Выключено'}</dd>
               </div>
             </dl>
 
@@ -347,7 +371,11 @@ function ActiveSubscription({ subscription, plans }) {
               </div>
             )}
 
+            {cancelError && <p role="alert">{cancelError}</p>}
             <div className="premium-active-card__actions">
+              {subscription.auto_renew && <button type="button" className="btn btn-secondary" disabled={canceling} onClick={cancel}>
+                Отключить автопродление
+              </button>}
               <Link to="/profile" className="btn btn-primary">
                 Перейти в личный кабинет <span aria-hidden="true">→</span>
               </Link>
@@ -356,21 +384,11 @@ function ActiveSubscription({ subscription, plans }) {
               </Link>
             </div>
 
-            {subscription.source === 'role' && (
-              <p className="premium-demo-note premium-demo-note--muted">
-                Демо-аккаунт Premium: активная подписка определена по роли пользователя.
-              </p>
-            )}
-            {subscription.source === 'local' && (
-              <p className="premium-demo-note">
-                Демо-подписка сохранена только в этом браузере. Серверная роль и права доступа не изменяются.
-              </p>
-            )}
           </article>
 
           <aside className="premium-active-features" aria-labelledby="active-features-title">
             <p className="tech-acid">benefits://included</p>
-            <h2 id="active-features-title">{subscription.source === 'local' ? 'Возможности тарифа' : 'Что уже доступно'}</h2>
+            <h2 id="active-features-title" className="font-display font-bold uppercase tracking-tight">Возможности тарифа</h2>
             <ul>
               {(subscription.features || plan.features).map((feature) => (
                 <li key={feature}>
@@ -462,7 +480,7 @@ export default function PremiumPage() {
   )
 
   const isCurrentUser = Boolean(user && String(subscription?.user_id) === String(user.id))
-  const isActive = isCurrentUser && subscription?.status === 'active'
+  const isActive = isCurrentUser && ['active', 'canceled'].includes(subscription?.status)
   const catalogError = plans.find((plan) => plan.catalog_error)?.catalog_error
   const savings = getAnnualSavings(plans)
   const resumeCheckout = searchParams.get('checkout') === '1'
@@ -567,7 +585,7 @@ export default function PremiumPage() {
     return (
       <div className="container-page premium-page premium-state" role="alert">
         <p className="tech-acid">state://error</p>
-        <h1 className="premium-state__title">Не удалось открыть страницу Premium</h1>
+        <h1 className="premium-state__title font-display font-bold uppercase tracking-tight">Не удалось открыть страницу Premium</h1>
         <p className="premium-state__text">{error}</p>
         <div className="premium-state__actions">
           <button type="button" className="btn btn-primary" onClick={loadData}>
@@ -590,11 +608,9 @@ export default function PremiumPage() {
             <CheckCircle className="h-10 w-10" />
           </div>
           <p className="tech-acid">payment://success</p>
-          <h1 ref={successTitleRef} tabIndex={-1}>Оплата прошла успешно</h1>
+          <h1 ref={successTitleRef} tabIndex={-1} className="font-display font-bold uppercase tracking-tight">Оплата прошла успешно</h1>
           <p className="premium-success__lead">
-            {subscription.source === 'local'
-              ? 'Демо-подписка Premium активирована в этом браузере. Реальные списания не производились.'
-              : 'Подписка Premium активирована. Подтверждение получено от сервиса подписок.'}
+            Подписка Premium активирована. Подтверждение получено от сервиса подписок.
           </p>
 
           <dl className="premium-success__details">
@@ -626,7 +642,7 @@ export default function PremiumPage() {
           </div>
 
           <p className="premium-demo-note premium-demo-note--muted">
-            Учебная версия не отправляет чеки и письма. Демо-покупка не меняет серверную роль пользователя.
+            Проверить дату следующего продления можно на странице подписки.
           </p>
         </section>
       </div>
@@ -634,7 +650,7 @@ export default function PremiumPage() {
   }
 
   if (isActive) {
-    return <ActiveSubscription subscription={subscription} plans={plans} />
+    return <ActiveSubscription subscription={subscription} plans={plans} onCancel={setSubscription} user={user} />
   }
 
   const heroPlan = selectedPlanId === 'free' ? getPlan('monthly', plans) : selectedPlan
@@ -642,8 +658,12 @@ export default function PremiumPage() {
 
   return (
     <div className="premium-page">
-      <section className="premium-hero" aria-labelledby="premium-hero-title">
-        <div className="container-page">
+      <section className="premium-hero relative overflow-hidden" aria-labelledby="premium-hero-title">
+        <div className="dither absolute inset-0 opacity-40 pointer-events-none" aria-hidden="true" />
+        <span className="tech absolute bottom-4 right-4 hidden select-none md:block" aria-hidden="true">
+          signal://premium /// dither_7px
+        </span>
+        <div className="container-page relative">
           {catalogError && (
             <div className="premium-alert premium-alert--warn" role="alert">
               <p>{catalogError}</p>
@@ -657,8 +677,16 @@ export default function PremiumPage() {
             </div>
           )}
 
-          <h1 id="premium-hero-title" className="premium-hero__title">
-            Откройте новые возможности в потреблении информации
+          <h1 id="premium-hero-title" className="premium-hero__title font-display font-bold uppercase tracking-tight text-center">
+            <span
+              className="glitch block"
+              data-text="Откройте новые возможности"
+            >
+              Откройте новые возможности
+            </span>
+            <span className="text-outline mt-2 block">
+              в потреблении информации
+            </span>
           </h1>
           <div className="premium-hero__rule" aria-hidden="true" />
 
@@ -674,7 +702,11 @@ export default function PremiumPage() {
               height="1103"
               decoding="async"
             />
-            <h2 className="premium-hero-card__title">Премиум подписка</h2>
+            <h2 className="premium-hero-card__title font-display font-bold uppercase tracking-tight">
+              <span className="glitch block" data-text="Премиум подписка">
+                Премиум подписка
+              </span>
+            </h2>
             <div className="premium-hero-card__body">
               <ul className="premium-hero-card__features" aria-label="Что входит в премиум-подписку">
                 {HERO_FEATURES.map((feature) => (
@@ -713,7 +745,7 @@ export default function PremiumPage() {
           <div className="premium-section__head">
             <div>
               <p className="tech-acid">tariffs://choose</p>
-              <h2 id="premium-plans-title" className="premium-section__title">
+              <h2 id="premium-plans-title" className="premium-section__title font-display font-bold uppercase tracking-tight">
                 Выберите подписку
               </h2>
               <p className="premium-section__description">
@@ -740,7 +772,7 @@ export default function PremiumPage() {
 
           <p className="premium-secure-note">
             <Lock className="h-4 w-4" aria-hidden="true" />
-            Демо-оплата без реальных списаний. Правила возврата доступны ниже, в правовой информации.
+            Оплата включает автоматическое продление на выбранный период. Его можно отключить в любой момент.
           </p>
         </div>
       </section>

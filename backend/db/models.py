@@ -2,11 +2,13 @@ from datetime import datetime
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     Float,
     ForeignKey,
     Integer,
+    JSON,
     String,
     Table,
     Text,
@@ -15,6 +17,63 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 
 from backend.db.database import Base
+
+
+class Plan(Base):
+    __tablename__ = "plans"
+    __table_args__ = (CheckConstraint("price > 0"), CheckConstraint("period IN ('month', 'year')"))
+
+    id = Column(String(32), primary_key=True)
+    name = Column(String(80), nullable=False)
+    price = Column(Integer, nullable=False)  # minor currency units
+    currency = Column(String(3), nullable=False)
+    period = Column(String(8), nullable=False)
+    features = Column(JSON, nullable=False)
+
+
+class Subscription(Base):
+    __tablename__ = "subscriptions"
+
+    id = Column(String(36), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    # Only the current checkout/contract reserves the owner's slot.
+    owner_slot = Column(Integer, unique=True)
+    plan_id = Column(String(32), ForeignKey("plans.id"), nullable=False)
+    plan = relationship("Plan")
+    started_at = Column(DateTime)
+    expires_at = Column(DateTime)
+    auto_renew = Column(Boolean, nullable=False, default=True)
+    payment_method_token = Column(String(128))
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class Payment(Base):
+    __tablename__ = "payments"
+    __table_args__ = (
+        UniqueConstraint("user_id", "request_key"),
+        CheckConstraint("amount > 0"),
+        CheckConstraint("period IN ('month', 'year')"),
+    )
+
+    id = Column(String(36), primary_key=True)
+    subscription_id = Column(String(36), ForeignKey("subscriptions.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    request_key = Column(String(160), nullable=False)
+    fingerprint = Column(String(64), nullable=False)
+    amount = Column(Integer, nullable=False)
+    currency = Column(String(3), nullable=False)
+    period = Column(String(8), nullable=False)
+    status = Column(String(16), nullable=False, default="pending")
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    paid_until = Column(DateTime)
+
+
+class PaymentEvent(Base):
+    __tablename__ = "payment_events"
+
+    event_id = Column(String(255), primary_key=True)
+    payment_id = Column(String(36), ForeignKey("payments.id"), nullable=False)
+
 
 news_tags = Table(
     "news_tags",
@@ -52,7 +111,7 @@ class User(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
-    role = relationship("Role", back_populates="users")
+    role = relationship("Role", back_populates="users", lazy="joined")
     bookmarks = relationship("Bookmark", back_populates="user", cascade="all, delete-orphan")
     view_history = relationship("ViewHistory", back_populates="user", cascade="all, delete-orphan")
     preferences = relationship(
@@ -62,6 +121,14 @@ class User(Base):
     sessions = relationship("UserSession", back_populates="user", cascade="all, delete-orphan")
     consents = relationship("UserConsent", back_populates="user", cascade="all, delete-orphan")
     reset_tokens = relationship("PasswordResetToken", back_populates="user", cascade="all, delete-orphan")
+    request_window = relationship("UserRequestWindow", uselist=False, cascade="all, delete-orphan")
+
+
+class UserRequestWindow(Base):
+    __tablename__ = "user_request_windows"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    accepted = Column(JSON, nullable=False)
 
 
 class UserSession(Base):
@@ -153,7 +220,7 @@ class Source(Base):
     url = Column(String(500), unique=True, nullable=False)
     name = Column(String(255), nullable=False)
     parse_frequency = Column(Integer, default=60, nullable=False)
-    status = Column(String(50), default="active", nullable=False)  # active | paused | error
+    status = Column(String(50), default="active", nullable=False)  # active | paused | error | suspended
     last_parsed_at = Column(DateTime, nullable=True)
     legal_consent_flag = Column(Boolean, default=True, nullable=False)
     editorial_policy_url = Column(String(500), nullable=True)
@@ -161,6 +228,11 @@ class Source(Base):
     source_quality_score = Column(Float, default=0.8, nullable=False)
     telegram_channel_id = Column(String(100), nullable=True)
     access_method = Column(String(50), default="scraper", nullable=True)
+    auth_error_count = Column(Integer, default=0, nullable=False)
+    retry_after_at = Column(DateTime, nullable=True)
+    gap_started_at = Column(DateTime, nullable=True)
+    pending_gap_ids = Column(JSON, nullable=True)
+    gap_cutoff_id = Column(Integer, default=0, nullable=False)
 
     news = relationship("News", back_populates="source")
 
@@ -178,6 +250,7 @@ class News(Base):
     snippet = Column(String(600), nullable=True)
     image_url = Column(String(1000), nullable=True)
     original_url = Column(String(1000), nullable=False)
+    original_url_key = Column(String(64), unique=True, index=True, nullable=True)
     content_hash = Column(String(64), unique=True, index=True, nullable=False)
     published_at = Column(DateTime, nullable=False, index=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
@@ -185,6 +258,8 @@ class News(Base):
     cluster_id = Column(Integer, nullable=True, index=True)
     canonical_news_id = Column(Integer, ForeignKey("news.id", ondelete="SET NULL"), nullable=True)
     external_message_id = Column(String(100), nullable=True)
+    raw_message_ref = Column(String(255), nullable=True)
+    telegram_metadata = Column(JSON, nullable=True)
     language_code = Column(String(10), default="ru", nullable=False)
     is_explicit = Column(Boolean, default=False, nullable=False)
     clickbait_score = Column(Float, default=0.0, nullable=False)
@@ -192,13 +267,17 @@ class News(Base):
     content_status = Column(String(30), default="active", nullable=False)  # active | blocked | deleted
     quality_score = Column(Float, default=0.8, nullable=False)
 
-    source = relationship("Source", back_populates="news")
-    category = relationship("Category", back_populates="news_items")
-    region = relationship("Region", back_populates="news")
+    source = relationship("Source", back_populates="news", lazy="joined")
+    category = relationship("Category", back_populates="news_items", lazy="joined")
+    region = relationship("Region", back_populates="news", lazy="joined")
     tags = relationship("Tag", secondary=news_tags, back_populates="news", lazy="selectin")
     bookmarks = relationship("Bookmark", back_populates="news", cascade="all, delete-orphan")
     view_history = relationship("ViewHistory", back_populates="news", cascade="all, delete-orphan")
     canonical = relationship("News", remote_side=[id], foreign_keys=[canonical_news_id])
+
+    @property
+    def deleted(self) -> bool:
+        return self.content_status == "deleted"
 
 
 class Bookmark(Base):
@@ -254,3 +333,35 @@ class SavedFilter(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     user = relationship("User", back_populates="saved_filters")
+
+
+class IdempotencyKey(Base):
+    __tablename__ = "idempotency_keys"
+
+    # Zero scopes public registrations; authenticated users have positive IDs.
+    user_id = Column(Integer, primary_key=True)
+    endpoint = Column(String(128), primary_key=True)
+    key = Column(String(36), primary_key=True)
+    request_hash = Column(String(64), nullable=False)
+    response = Column(Text)
+    created_at = Column(DateTime, nullable=False, index=True)
+
+
+class TelegramPostEvent(Base):
+    """Outbox event published after a new Telegram post is persisted."""
+    __tablename__ = "telegram_post_events"
+
+    id = Column(Integer, primary_key=True)
+    event_type = Column(String(64), default="telegram.post.created", nullable=False, index=True)
+    source_id = Column(Integer, ForeignKey("sources.id", ondelete="CASCADE"), nullable=False, index=True)
+    news_id = Column(Integer, ForeignKey("news.id", ondelete="CASCADE"), nullable=False, index=True)
+    raw_message_ref = Column(String(255), nullable=False)
+    payload = Column(JSON, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class NewsFingerprint(Base):
+    __tablename__ = "news_hashes"
+
+    news_id = Column(Integer, ForeignKey("news.id", ondelete="CASCADE"), primary_key=True)
+    vector = Column(JSON, nullable=False)

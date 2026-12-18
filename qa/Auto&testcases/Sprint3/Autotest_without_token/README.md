@@ -10,7 +10,7 @@
 
 ## 2. Структура коллекции Postman
 Файл коллекции:
-📄 [`Autotests_Without_Token.postman_collection.json`](file:///d:/Max%20Unic/4%20курс/News_actual/qa/Auto&testcases/Sprint3/Autotest_without_token/Autotests_Without_Token.postman_collection.json)
+📄 [`Autotests_Without_Token.postman_collection.json`](Autotests_Without_Token.postman_collection.json)
 
 Коллекция сгруппирована по функциональным модулям:
 

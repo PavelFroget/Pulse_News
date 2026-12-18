@@ -2,20 +2,40 @@ import json
 import urllib.parse
 from collections import Counter
 from datetime import date, datetime, timedelta
-from typing import List, Optional
+from time import monotonic
+from typing import Annotated, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.routing import APIRoute
 from sqlalchemy import desc, func, or_, update
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
-from backend.app.schemas import AiSummaryResponse, NewsFeedResponse, NewsOut, ShareInfo
-from backend.app.security import get_current_user, get_current_user_optional
+from backend.app.idempotency import RequestKey, idempotent
+from backend.app.schemas import (
+    AiSummaryResponse,
+    DatabaseId,
+    NewsCreate,
+    NewsFeedQuery,
+    NewsFeedResponse,
+    NewsOut,
+    ShareInfo,
+)
+from backend.app.security import (
+    get_current_user,
+    get_current_user_optional,
+    has_auth_header,
+    premium_access,
+    require_admin,
+)
 from backend.db.database import get_db
-from backend.db.models import Bookmark, News, Tag, User, UserPreference, ViewHistory, news_tags
+from backend.db.models import Bookmark, Category, News, Region, Source, Tag, User, UserPreference, ViewHistory
+from backend.ml_models import dedup
 from backend.ml_models.service import generate_summary
 
 router = APIRouter(prefix="/news", tags=["Новости и лента"])
+
+DEFAULT_FEED = NewsFeedQuery()
 
 
 def _allowed_share_origins() -> set[str]:
@@ -65,6 +85,38 @@ def _resolve_share_root(base_url: Optional[str]) -> str:
     if origin not in _allowed_share_origins():
         raise HTTPException(status_code=400, detail="Недопустимый base_url")
     return origin
+
+
+def _read_default_feed(request: Request, ttl: int) -> bytes | None:
+    cached = getattr(request.app.state, "default_feed", None)
+    if cached and monotonic() - cached[0] < ttl:
+        return cached[1]
+    return None
+
+
+def _cache_hit(body: bytes) -> Response:
+    return Response(body, media_type="application/json", headers={"X-Feed-Cache": "HIT"})
+
+
+class DefaultFeedCacheRoute(APIRoute):
+    def get_route_handler(self):
+        handle = super().get_route_handler()
+
+        async def cached_feed(request: Request) -> Response:
+            ttl = settings.FEED_CACHE_TTL_SECONDS
+            # Only this public, parameter-free request can skip the sync dependencies.
+            if (ttl > 0 and not request.scope["query_string"] and not has_auth_header(request)
+                    and not getattr(request.app.state, "initializing", False)):
+                if (body := _read_default_feed(request, ttl)) is not None:
+                    return _cache_hit(body)
+
+            response = await handle(request)
+            # Save the actual serialized response after validation, not a mutable model.
+            if response.status_code == 200 and response.headers.get("X-Feed-Cache") == "MISS":
+                request.app.state.default_feed = (monotonic(), response.body)
+            return response
+
+        return cached_feed
 
 
 def _serialize(item: News, bookmarked_ids: set[int] | None = None) -> NewsOut:
@@ -124,22 +176,43 @@ def _diversify(items: List[News], max_in_row: int = 2) -> List[News]:
     return result
 
 
-@router.get("", response_model=NewsFeedResponse)
+@router.post("", response_model=NewsOut, status_code=201)
+@idempotent(NewsOut)
+def create_news(payload: NewsCreate, request_key: RequestKey, db: Session = Depends(get_db), actor=Depends(require_admin)):
+    for model, ref in ((Source, payload.source_id), (Category, payload.category_id), (Region, payload.region_id)):
+        if ref is not None and db.get(model, ref) is None:
+            raise HTTPException(422, "Неизвестный источник, категория или регион")
+    tags = db.query(Tag).filter(Tag.id.in_(payload.tag_ids)).all() if payload.tag_ids else []
+    if len(tags) != len(set(payload.tag_ids)):
+        raise HTTPException(422, "Неизвестный тег")
+
+    key = dedup.url_key(payload.original_url)
+    if not key:
+        raise HTTPException(422, "Некорректный URL новости")
+    digest = dedup.content_hash(key, payload.title, payload.content or "")
+    if dedup.exact_duplicate(db, payload.original_url, key):
+        raise HTTPException(409, "Новость уже существует")
+    news = News(**payload.model_dump(exclude={"tag_ids", "published_at"}), tags=tags, content_hash=digest, original_url_key=key,
+                published_at=payload.published_at or datetime.utcnow())
+    db.add(news)
+    db.flush()
+    return news
+
+
 def get_news_feed(
-    page: int = Query(1, ge=1),
-    limit: int = Query(12, ge=1, le=50),
-    query: Optional[str] = None,
-    category_id: Optional[int] = None,
-    tag_id: Optional[int] = None,
-    region_id: Optional[int] = None,
-    language_code: Optional[str] = None,
-    source_id: Optional[int] = None,
-    date_from: Optional[datetime] = None,
-    date_to: Optional[datetime] = None,
-    sort_by: str = Query("recent", pattern="^(recent|popular|recommendations)$"),
+    filters: Annotated[NewsFeedQuery, Query()],
+    request: Request,
+    response: Response,
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
+    ttl = settings.FEED_CACHE_TTL_SECONDS
+    cacheable = ttl > 0 and current_user is None and not has_auth_header(request) and filters == DEFAULT_FEED
+    if cacheable and (body := _read_default_feed(request, ttl)) is not None:
+        return _cache_hit(body)
+
+    page = filters.cursor or filters.page
+    limit = filters.limit
     q = db.query(News).filter(
         News.content_status == "active",
         News.canonical_news_id.is_(None),
@@ -153,22 +226,22 @@ def get_news_feed(
         except (ValueError, TypeError):
             pass
 
-    if category_id:
-        q = q.filter(News.category_id == category_id)
-    if tag_id:
-        q = q.filter(News.tags.any(Tag.id == tag_id))
-    if region_id:
-        q = q.filter(News.region_id == region_id)
-    if language_code:
-        q = q.filter(News.language_code == language_code.lower())
-    if source_id:
-        q = q.filter(News.source_id == source_id)
-    if date_from:
-        q = q.filter(News.published_at >= date_from)
-    if date_to:
-        q = q.filter(News.published_at <= date_to)
-    if query and query.strip():
-        escaped = query.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    if filters.category_id:
+        q = q.filter(News.category_id == filters.category_id)
+    if filters.tag_id:
+        q = q.filter(News.tags.any(Tag.id == filters.tag_id))
+    if filters.region_id:
+        q = q.filter(News.region_id == filters.region_id)
+    if filters.language_code:
+        q = q.filter(News.language_code == filters.language_code.lower())
+    if filters.source_id:
+        q = q.filter(News.source_id == filters.source_id)
+    if filters.date_from:
+        q = q.filter(News.published_at >= filters.date_from)
+    if filters.date_to:
+        q = q.filter(News.published_at <= filters.date_to)
+    if filters.query and filters.query.strip():
+        escaped = filters.query.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         pattern = f"%{escaped}%"
         q = q.filter(
             or_(
@@ -178,9 +251,9 @@ def get_news_feed(
             )
         )
 
-    if sort_by == "popular":
+    if filters.sort_by == "popular":
         q = q.order_by(desc(News.views_count), desc(News.published_at))
-    elif sort_by == "recommendations" and current_user and current_user.preferences:
+    elif filters.sort_by == "recommendations" and current_user and current_user.preferences:
         try:
             fav_tags = json.loads(current_user.preferences.favorite_tags or "[]")
         except (ValueError, TypeError):
@@ -198,7 +271,7 @@ def get_news_feed(
     bookmarked = _bookmarked_ids(db, current_user)
     total_pages = (total + limit - 1) // limit if total else 1
 
-    return NewsFeedResponse(
+    feed = NewsFeedResponse(
         items=[_serialize(item, bookmarked) for item in items],
         total=total,
         page=page,
@@ -206,11 +279,18 @@ def get_news_feed(
         total_pages=total_pages,
         next_cursor=page + 1 if page < total_pages else None,
     )
+    if cacheable:
+        response.headers["X-Feed-Cache"] = "MISS"
+    return feed
+
+
+router.add_api_route("", get_news_feed, methods=["GET"], response_model=NewsFeedResponse,
+                     route_class_override=DefaultFeedCacheRoute)
 
 
 @router.get("/{news_id}", response_model=NewsOut)
 def get_news_detail(
-    news_id: int,
+    news_id: DatabaseId,
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
@@ -244,7 +324,7 @@ def get_news_detail(
 
 
 @router.get("/{news_id}/similar", response_model=List[NewsOut])
-def get_similar_news(news_id: int, limit: int = Query(4, ge=1, le=12), db: Session = Depends(get_db)):
+def get_similar_news(news_id: DatabaseId, limit: int = Query(4, ge=1, le=12), db: Session = Depends(get_db)):
     news = db.query(News).filter(News.id == news_id, News.content_status == "active").first()
     if not news:
         raise HTTPException(status_code=404, detail="Новость не найдена")
@@ -279,7 +359,7 @@ def get_similar_news(news_id: int, limit: int = Query(4, ge=1, le=12), db: Sessi
 
 @router.post("/{news_id}/summary", response_model=AiSummaryResponse)
 def get_ai_summary(
-    news_id: int,
+    news_id: DatabaseId,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -287,8 +367,7 @@ def get_ai_summary(
     if not news:
         raise HTTPException(status_code=404, detail="Новость не найдена")
 
-    role = current_user.role.name if current_user.role else "user"
-    daily_limit = 50 if role in {"premium", "admin"} else 5
+    daily_limit = 50 if premium_access(db, current_user) else 5
 
     pref = current_user.preferences
     if not pref:
@@ -335,7 +414,7 @@ def get_ai_summary(
 
 
 @router.get("/{news_id}/share", response_model=ShareInfo)
-def get_share_links(news_id: int, base_url: Optional[str] = None, db: Session = Depends(get_db)):
+def get_share_links(news_id: DatabaseId, base_url: Optional[str] = None, db: Session = Depends(get_db)):
     news = db.query(News).filter(News.id == news_id, News.content_status == "active").first()
     if not news:
         raise HTTPException(status_code=404, detail="Новость не найдена")

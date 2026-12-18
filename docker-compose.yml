@@ -6,22 +6,30 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     container_name: pulsenews-backend
+    env_file:
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: sqlite:////data/news.db
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
       ENV: ${ENV:-development}
+      PORT: "8000"
       SEED_ON_START: "true"
       ENABLE_SCHEDULER: "true"
       ENABLE_TELEGRAM_PARSING: ${ENABLE_TELEGRAM_PARSING:-false}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
-      ACCESS_TOKEN_EXPIRE_MINUTES: "60"
+      TRUSTED_PROXIES: "${TRUSTED_PROXIES:-127.0.0.1,::1}"
+      ACCESS_TOKEN_EXPIRE_MINUTES: "15"
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      AUTH_RATE_LIMIT_ENABLED: ${AUTH_RATE_LIMIT_ENABLED:-true}
       ML_RATE_LIMIT_ENABLED: ${ML_RATE_LIMIT_ENABLED:-true}
       ML_RATE_LIMIT_PER_MINUTE: ${ML_RATE_LIMIT_PER_MINUTE:-60}
+      PAYMENT_MODE: ${PAYMENT_MODE:-test}
     volumes:
       - news_data:/data
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
@@ -39,7 +47,7 @@ services:
       backend:
         condition: service_healthy
     ports:
-      - "5173:80"
+      - "127.0.0.1:5173:80"
     restart: unless-stopped
 
 volumes:

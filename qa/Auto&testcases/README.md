@@ -3,7 +3,7 @@
 Данная директория содержит полный комплект артефактов тестирования по всем 12 заданиям направления **Testing**:
 
 1. **Коллекция автотестов для Postman:**
-   - [`PulseNews_AutoTests.postman_collection.json`](file:///d:/Max%20Unic/4%20курс/News_actual/qa/Auto&testcases/PulseNews_AutoTests.postman_collection.json) — полностью готовая коллекция с автотестами на JavaScript (`pm.test`, `pm.expect`), покрывающая:
+   - [`PulseNews_AutoTests.postman_collection.json`](PulseNews_AutoTests.postman_collection.json) — полностью готовая коллекция с автотестами на JavaScript (`pm.test`, `pm.expect`), покрывающая:
      - Проверку доступности и БД (`GET /api/health`).
      - **Задание 2:** Регистрацию пользователя (позитивные, дубликаты, пустые поля, некорректный email, без согласия).
      - **Задание 1:** Авторизацию пользователя (позитивные, неверный пароль, несуществующий логин, доступ без токена, refresh токена).

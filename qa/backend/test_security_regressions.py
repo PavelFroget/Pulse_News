@@ -1,8 +1,9 @@
 import csv
 import io
+import secrets
 import time
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -21,6 +22,7 @@ from backend.db.models import (
     Bookmark,
     Category,
     News,
+    Subscription,
     Role,
     User,
     UserConsent,
@@ -90,13 +92,21 @@ def test_settings_safe_defaults(monkeypatch):
     assert first.ML_RATE_LIMIT_ENABLED is True
     assert first.ML_RATE_LIMIT_PER_MINUTE == 60
     assert first.ML_RATE_LIMIT_WINDOW_SECONDS == 60
-    assert first.cors_origins == ["http://localhost:5173", "http://127.0.0.1:5173"]
+    assert first.cors_origins == []
     assert first.cors_allow_credentials is True
+    configured = Settings(_env_file=None, CORS_ORIGINS="http://localhost:5173,http://127.0.0.1:5173")
+    assert configured.cors_origins == ["http://localhost:5173", "http://127.0.0.1:5173"]
+    assert configured.cors_allow_credentials is True
 
-    production = Settings(_env_file=None, ENV="production")
+    production = Settings(_env_file=None, ENV="production", SECRET_KEY=secrets.token_urlsafe(48))
     assert production.is_production is True
     assert production.cookie_secure is True
-    forced = Settings(_env_file=None, ENV="development", COOKIE_SECURE=True)
+    forced = Settings(
+        _env_file=None,
+        ENV="development",
+        COOKIE_SECURE=True,
+        SECRET_KEY=secrets.token_urlsafe(48),
+    )
     assert forced.cookie_secure is True
 
     wildcard = Settings(_env_file=None, CORS_ORIGINS="*")
@@ -205,6 +215,7 @@ def test_safe_http_get_blocks_redirect_to_private_ip():
 
 
 def _install_fake_httpx(monkeypatch, text="<html><body>ok</body></html>"):
+    from backend.app import net_guard
     from backend.parsers import url_guard
 
     instances = []
@@ -212,6 +223,7 @@ def _install_fake_httpx(monkeypatch, text="<html><body>ok</body></html>"):
     class FakeResponse:
         status_code = 200
         headers = {"content-type": "text/html"}
+        is_redirect = False
 
         def __init__(self):
             self.content = text.encode("utf-8")
@@ -241,6 +253,7 @@ def _install_fake_httpx(monkeypatch, text="<html><body>ok</body></html>"):
 
     monkeypatch.setattr(httpx, "Client", FakeClient)
     monkeypatch.setattr(url_guard, "validate_outbound_url", lambda url: url)
+    monkeypatch.setattr(net_guard, "ensure_public_url", lambda url: url)
     return instances
 
 
@@ -257,18 +270,20 @@ def test_parsers_do_not_disable_tls_verification(monkeypatch):
     assert instances[-1].kwargs.get("verify", True) is not False
 
 
-def test_init_db_skips_sqlite_migration_on_non_sqlite(monkeypatch):
+def test_init_db_skips_migration_on_unsupported_dialect(monkeypatch):
     from backend.db import database
 
+    conn = MagicMock()
+    conn.dialect.name = "mysql"
     fake_engine = MagicMock()
-    fake_engine.dialect.name = "postgresql"
+    fake_engine.begin.return_value.__enter__.return_value = conn
     monkeypatch.setattr(database, "engine", fake_engine)
     monkeypatch.setattr(database.Base.metadata, "create_all", lambda **kwargs: None)
 
     database.init_db()
 
-    fake_engine.begin.assert_not_called()
-    fake_engine.exec_driver_sql.assert_not_called()
+    fake_engine.begin.assert_called_once()
+    conn.exec_driver_sql.assert_not_called()
 
 
 # ---------------- Rate limiter & consent ----------------
@@ -341,15 +356,13 @@ def test_register_stores_hashed_consent_ip_and_ignores_forwarded_headers(client)
 
 
 # ---------------- News / history / bookmarks ----------------
-def test_history_negative_limit_returns_empty(client, user_headers, news_factory):
+def test_history_limit_validation(client, user_headers, news_factory):
     news_id = news_factory()
     with SessionLocal() as db:
         user = db.query(User).filter(User.email == "user@pulsenews.local").first()
         db.add(ViewHistory(user_id=user.id, news_id=news_id))
         db.commit()
-    response = client.get("/api/users/history?limit=-1", headers=user_headers)
-    assert response.status_code == 200
-    assert response.json() == []
+    assert client.get("/api/users/history?limit=-1", headers=user_headers).status_code == 422
     assert client.get("/api/users/history?limit=0", headers=user_headers).json() == []
 
 
@@ -542,11 +555,18 @@ def test_list_bookmarks_avoids_n_plus_one_queries(client, entity_factory, news_f
 def test_csv_export_neutralizes_formula_injection(client, news_factory):
     user_id, _, headers = _register(client, "csv")
     news_id = news_factory(title=f'=HYPERLINK("http://evil.example","click") {uuid.uuid4().hex}')
+    now = datetime.utcnow()
     try:
         with SessionLocal() as db:
-            premium = db.query(Role).filter(Role.name == "premium").first()
-            user = db.get(User, user_id)
-            user.role_id = premium.id
+            db.add(Subscription(
+                id=f"csv-{uuid.uuid4().hex}",
+                user_id=user_id,
+                owner_slot=user_id,
+                plan_id="monthly",
+                started_at=now,
+                expires_at=now + timedelta(days=30),
+                auto_renew=False,
+            ))
             db.add(Bookmark(user_id=user_id, news_id=news_id))
             db.commit()
 
@@ -557,6 +577,7 @@ def test_csv_export_neutralizes_formula_injection(client, news_factory):
         assert rows[0]["title"].startswith("'=")
     finally:
         with SessionLocal() as cleanup:
+            cleanup.query(Subscription).filter(Subscription.user_id == user_id).delete()
             cleanup.query(Bookmark).filter(Bookmark.user_id == user_id).delete()
             cleanup.commit()
         _delete_user(user_id)
@@ -617,7 +638,8 @@ def test_catalog_update_rejects_duplicates_excluding_self(admin_client, entity_f
             path = f"/api/{kind}/{target['id']}"
             for key in keys:
                 response = admin_client.put(path, json={key: other[key]})
-                assert response.status_code == 400, f"{kind}.{key}: {response.text}"
+                expected = 409 if kind == "categories" else 400
+                assert response.status_code == expected, f"{kind}.{key}: {response.text}"
                 fresh = admin_client.get(path)
                 assert fresh.status_code == 200
                 assert fresh.json()[key] == target[key]
@@ -691,30 +713,35 @@ def test_deploy_configs_do_not_embed_secrets_or_wildcard_cors():
     assert "CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}" in compose
     assert "ML_RATE_LIMIT_PER_MINUTE" in compose
 
-    cloud = (ROOT / "deploy/cloud-ru/docker-compose.cloud.yml").read_text(encoding="utf-8")
-    assert "SECRET_KEY: ${SECRET_KEY:?" in cloud
-    assert "DEMO_MODE" not in cloud
-    assert "ENV: production" in cloud
-    assert "CORS_ORIGINS: ${CORS_ORIGINS:-*}" not in cloud
+    release = (ROOT / "deploy/yandex-cloud/release.py").read_text(encoding="utf-8")
+    assert '"REQUIRE_POSTGRES": "true"' in release
+    assert '"CORS_ORIGINS": ""' in release
+    assert "DEMO_MODE" not in release
+    assert '"SECRET_KEY"' in release
+    assert "pulsenews-super-secret-key-2026" not in release
 
-    workflow = (ROOT / ".github/workflows/cd-cloud-ru.yml").read_text(encoding="utf-8")
-    assert "pulsenews-cloud-production-secret" not in workflow
-    assert "SECRET_KEY: ${{ secrets.SECRET_KEY }}" in workflow
-    assert 'if [ -z "${SECRET_KEY}" ]' in workflow
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "ruff check backend deploy/yandex-cloud qa/load" in workflow
+    assert "python -m pytest qa/backend/test_*.py" in workflow
+    assert "python -m unittest discover -s deploy/yandex-cloud" in workflow
+    assert "npm run build" in workflow
+    assert "admin.config.js" in workflow
+    assert "subscription.config.js" in workflow
     assert "CORS_ORIGINS=*" not in workflow
     assert "DEMO_MODE" not in workflow
-    assert "ENV=production" in workflow
-    assert "FRONTEND_URL=" in workflow
-    assert "qa/backend/test_*.py" in workflow
-    assert "qa/frontend/test_refresh_rotation.mjs" in workflow
 
-    admin_ci = (ROOT / ".github/workflows/admin-tests.yml").read_text(encoding="utf-8")
-    assert "qa/backend/test_*.py" in admin_ci
-    assert "qa/frontend/test_refresh_rotation.mjs" in admin_ci
+    cd_workflow = (ROOT / ".github/workflows/cd-yandex-cloud.yml").read_text(encoding="utf-8")
+    assert "id-token: write" in cd_workflow
+    assert "persist-credentials: false" in cd_workflow
+    assert "python deploy/yandex-cloud/release.py" in cd_workflow
+    assert "CORS_ORIGINS=*" not in cd_workflow
+    assert "DEMO_MODE" not in cd_workflow
+    assert "secrets." not in cd_workflow
 
     env_example = (ROOT / "backend/.env.example").read_text(encoding="utf-8")
     assert "change-me" not in env_example
     assert "DEMO_MODE" not in env_example
+    assert "SECRET_KEY=" in env_example
     assert "ENV=development" in env_example
     assert "ML_RATE_LIMIT_PER_MINUTE=60" in env_example
     assert "CORS_ORIGINS=*" not in env_example
@@ -738,17 +765,21 @@ def test_deploy_configs_do_not_embed_secrets_or_wildcard_cors():
 
     api_js = (ROOT / "frontend/src/lib/api.js").read_text(encoding="utf-8")
     assert "localStorage" not in api_js
-    assert "sessionStorage" not in api_js
+    assert "IDEMPOTENCY_STORAGE_PREFIX = 'pn_idempotency_'" in api_js
+    session_lines = [line for line in api_js.splitlines() if "sessionStorage" in line]
+    assert session_lines and all("bucketKey" in line for line in session_lines)
     assert "X-CSRF-Token" in api_js
     assert "credentials: 'include'" in api_js
 
     auth_context = (ROOT / "frontend/src/context/AuthContext.jsx").read_text(encoding="utf-8")
     assert "localStorage" not in auth_context
+    assert "sessionStorage" not in auth_context
     assert "refreshAccessToken" in auth_context
 
-    readme = (ROOT / "deploy/cloud-ru/README.md").read_text(encoding="utf-8")
+    readme = (ROOT / "deploy/yandex-cloud/README.md").read_text(encoding="utf-8")
     assert "pulsenews-super-secret-key-2026" not in readme
-    assert "openssl rand" in readme
+    assert "не менее 32 байт" in readme
+    assert "DEMO_MODE" not in readme
 
     dockerfile = (ROOT / "frontend/Dockerfile").read_text(encoding="utf-8")
     assert "COPY package.json package-lock.json ./" in dockerfile

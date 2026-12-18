@@ -1,40 +1,59 @@
-import logging
+from fastapi import Request
+from sqlalchemy import inspect
+from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.orm import declarative_base
 
-from sqlalchemy import create_engine
-from sqlalchemy.orm import declarative_base, sessionmaker
+from backend.db.session import DatabaseUnavailable, SessionLocal, engine
 
-from backend.app.config import settings
-
-logger = logging.getLogger("pulsenews.database")
-
-connect_args = {"check_same_thread": False} if settings.DATABASE_URL.startswith("sqlite") else {}
-
-engine = create_engine(settings.DATABASE_URL, connect_args=connect_args, pool_pre_ping=True)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 
-def get_db():
+def get_db(request: Request):
+    if getattr(request.app.state, "initializing", False):
+        raise DatabaseUnavailable()
     db = SessionLocal()
     try:
         yield db
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
 
 
-def init_db() -> None:
+def init_db(bind: Engine | Connection | None = None) -> None:
+    # Startup can supply the transaction that owns the PostgreSQL advisory lock.
+    if isinstance(bind, Connection):
+        _init_schema(bind)
+    else:
+        with (engine if bind is None else bind).begin() as conn:
+            _init_schema(conn)
+
+
+def _init_schema(conn: Connection) -> None:
     # Import models so that metadata is populated before create_all.
     from backend.db import models  # noqa: F401
+    from backend.db.migrations import migrate_news_dedup
 
-    Base.metadata.create_all(bind=engine)
+    Base.metadata.create_all(bind=conn)
 
-    # Safe migration for existing SQLite database only
-    if engine.dialect.name != "sqlite":
-        return
-    try:
-        with engine.begin() as conn:
-            columns = [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(news)").fetchall()]
-            if "image_url" not in columns:
-                conn.exec_driver_sql("ALTER TABLE news ADD COLUMN image_url VARCHAR(1000)")
-    except Exception as exc:
-        logger.warning("SQLite migration for news.image_url skipped/failed: %s", exc)
+    # Safe migration for existing SQLite and PostgreSQL databases.
+    if conn.dialect.name in {"sqlite", "postgresql"}:
+        columns = {column["name"] for column in inspect(conn).get_columns("news")}
+        if "image_url" not in columns:
+            conn.exec_driver_sql("ALTER TABLE news ADD COLUMN image_url VARCHAR(1000)")
+        if "telegram_metadata" not in columns:
+            conn.exec_driver_sql("ALTER TABLE news ADD COLUMN telegram_metadata JSON")
+        if "raw_message_ref" not in columns:
+            conn.exec_driver_sql("ALTER TABLE news ADD COLUMN raw_message_ref VARCHAR(255)")
+        source_columns = {column["name"] for column in inspect(conn).get_columns("sources")}
+        for name, ddl in (
+            ("auth_error_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("retry_after_at", "TIMESTAMP"),
+            ("gap_started_at", "TIMESTAMP"),
+            ("pending_gap_ids", "JSON"),
+            ("gap_cutoff_id", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if name not in source_columns:
+                conn.exec_driver_sql(f"ALTER TABLE sources ADD COLUMN {name} {ddl}")
+        migrate_news_dedup(conn)

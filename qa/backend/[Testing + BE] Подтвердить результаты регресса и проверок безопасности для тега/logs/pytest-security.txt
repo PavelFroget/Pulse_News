@@ -1,0 +1,14 @@
+$ python -m pytest -c qa/backend/pytest.ini -o addopts= qa/backend/test_security_hardening.py qa/backend/test_api_boundaries.py qa/backend/test_auth.py qa/backend/test_auth_access.py qa/backend/test_cloud_auth.py qa/backend/test_rate_limiter.py qa/backend/test_load_guards.py qa/backend/test_admin.py -q
+........................................................................ [ 49%]
+........................................................................ [ 99%]
+.                                                                        [100%]
+============================== warnings summary ===============================
+..\..\..\..\..\..\AppData\Local\Temp\opencode\pulsenews-task-qa-7f2c1d90\Lib\site-packages\fastapi\testclient.py:1
+  C:\Users\Vadim\AppData\Local\Temp\opencode\pulsenews-task-qa-7f2c1d90\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+145 passed, 1 warning in 17.55s
+
+
+[exit code: 0]

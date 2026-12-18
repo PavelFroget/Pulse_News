@@ -64,7 +64,7 @@ const DOCUMENTS = {
         id: 'data-contacts',
         title: '6. Контакты',
         paragraphs: [
-          'По вопросам конфиденциальности: privacy@pulsenews.local. Полная версия документа также хранится в репозитории проекта по пути info/Политика_конфиденциальности.md.',
+          'По вопросам конфиденциальности: privacy@pulsenews.local.',
         ],
       },
     ],

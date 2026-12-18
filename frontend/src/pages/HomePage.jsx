@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import AdBanner from '../components/AdBanner'
 import EmptyState from '../components/EmptyState'
 import FilterBar from '../components/FilterBar'
 import GlobePlanet from '../components/GlobePlanet'
@@ -289,9 +288,6 @@ export default function HomePage() {
             total={total}
           />
         </div>
-
-        {/* Sponsored Ad Banner (hidden for Premium/Admin) */}
-        <AdBanner className="mt-4" />
 
         <div className="mt-6">
           {loading ? (

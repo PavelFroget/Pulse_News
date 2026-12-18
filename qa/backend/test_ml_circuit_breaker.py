@@ -9,7 +9,6 @@
 5. Устойчивость детекторов к аномальным входным данным и исключениям.
 """
 import time
-from typing import List, Optional
 
 from backend.ml_models.service import (
     MLCircuitBreaker,

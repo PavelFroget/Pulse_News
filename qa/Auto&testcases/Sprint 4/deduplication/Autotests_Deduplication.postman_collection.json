@@ -1,0 +1,89 @@
+{
+    "info": {
+        "name": "PulseNews — Дедупликация в ленте (Sprint 4, #28)",
+        "description": "Запустите обычный локальный PulseNews с демо-данными (например, start\\start.bat), импортируйте JSON и нажмите Run collection. По умолчанию проверяются демо-новости 11 и 12 из кластера 1010. Если демо-записи отсутствуют или их ID отличаются, первый запрос выявит проблему с тестовыми данными; переопределите переменные под соответствующую размеченную пару. Используйте только тестовый API: запрос карточки увеличивает счётчик просмотров. Коллекция проверяет выдачу уже размеченных дублей, а не алгоритм кластеризации.",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "auth": { "type": "noauth" },
+    "variable": [
+        { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+        { "key": "canonical_id", "value": "11", "type": "string" },
+        { "key": "duplicate_id", "value": "12", "type": "string" },
+        { "key": "cluster_id", "value": "1010", "type": "string" },
+        { "key": "canonical_title", "value": "Утечка данных затронула клиентов нескольких онлайн-магазинов", "type": "string" },
+        { "key": "duplicate_title", "value": "Утечка данных затронула клиентов нескольких онлайн-магазинов — подробности", "type": "string" }
+    ],
+    "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+        "pm.variables.set('canonical_query', encodeURIComponent(pm.variables.get('canonical_title')));",
+        "pm.variables.set('duplicate_query', encodeURIComponent(pm.variables.get('duplicate_title')));"
+    ] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('HTTP 200 OK', () => pm.response.to.have.status(200));",
+        "pm.test('Content-Type: application/json', () => {",
+        "    const type = pm.response.headers.get('Content-Type') || '';",
+        "    pm.expect(type.split(';')[0].trim().toLowerCase()).to.equal('application/json');",
+        "});"
+    ] } }],
+    "item": [
+        {
+            "name": "DEDUP-01 — Предусловие: в БД есть размеченный дубль",
+            "request": {
+                "method": "GET",
+                "url": "{{base_url}}/api/news/{{duplicate_id}}",
+                "description": "### Предусловия\nЛокальный тестовый API запущен с демо-данными. Заданы ID канона, дубля, кластера и заголовки. Запрос карточки увеличивает счётчик просмотров.\n\n### Приоритет\nP1 — проверка тестовых данных перед проверкой ленты.\n\n### Шаги\n1. Отправить `GET /api/news/{{duplicate_id}}`.\n2. Сверить ID, заголовок, статус и связь с каноном.\n\n### Ожидаемый результат\nHTTP `200 OK`, `Content-Type: application/json`. Дубль активен, относится к ожидаемому кластеру и ссылается через `canonical_news_id` на ожидаемый канон. Заголовок дубля совпадает с настроенным и содержит заголовок канона.\n\n### Фактический результат\nФиксируется в Runner. При провале сначала проверить демо-данные и переменные коллекции."
+            },
+            "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+                "pm.test('Демо-дубль существует и связан с ожидаемым каноном', () => {",
+                "    const item = pm.response.json();",
+                "    pm.expect(item).to.include({ id: Number(pm.variables.get('duplicate_id')), canonical_news_id: Number(pm.variables.get('canonical_id')), cluster_id: Number(pm.variables.get('cluster_id')), title: pm.variables.get('duplicate_title'), content_status: 'active' });",
+                "    pm.expect(item.title).to.include(pm.variables.get('canonical_title'));",
+                "});"
+            ] } }]
+        },
+        {
+            "name": "DEDUP-02 — Каноническая карточка на первой странице",
+            "request": {
+                "method": "GET",
+                "url": "{{base_url}}/api/news?query={{canonical_query}}&page=1&limit=1",
+                "description": "### Предусловия\nТестовый API запущен, DEDUP-01 пройден. Общий заголовок в демо-данных соответствует канону и его дублю.\n\n### Приоритет\nP1 — отображение канона и исключение дубля из подсчёта.\n\n### Шаги\n1. Отправить `GET /api/news` с общим заголовком в `query`, `page=1` и `limit=1`.\n2. Проверить карточку и поля пагинации.\n\n### Ожидаемый результат\nHTTP `200 OK`, `Content-Type: application/json`. В `items` только канон с ожидаемыми ID, заголовком и кластером; `canonical_news_id: null`. `page=1`, `limit=1`, `total=1`, `total_pages=1`, `next_cursor: null`.\n\n### Фактический результат\nФиксируется в Runner."
+            },
+            "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+                "pm.test('Первая страница содержит канон, total=1, следующей страницы нет', () => {",
+                "    const feed = pm.response.json();",
+                "    pm.expect(feed).to.include({ total: 1, limit: 1, page: 1, total_pages: 1, next_cursor: null });",
+                "    pm.expect(feed.items).to.have.lengthOf(1);",
+                "    pm.expect(feed.items[0]).to.include({ id: Number(pm.variables.get('canonical_id')), canonical_news_id: null, cluster_id: Number(pm.variables.get('cluster_id')), title: pm.variables.get('canonical_title') });",
+                "});"
+            ] } }]
+        },
+        {
+            "name": "DEDUP-03 — Дубль не появляется на второй странице",
+            "request": {
+                "method": "GET",
+                "url": "{{base_url}}/api/news?query={{canonical_query}}&page=2&limit=1",
+                "description": "### Предусловия\nТестовый API запущен, DEDUP-02 пройден: по общему заголовку найдена одна каноническая новость.\n\n### Приоритет\nP1 — дубли не занимают место на следующей странице.\n\n### Шаги\n1. Повторить запрос ленты с тем же `query` и `limit=1`, но с `page=2`.\n2. Проверить `items` и поля пагинации.\n\n### Ожидаемый результат\nHTTP `200 OK`, `Content-Type: application/json`. `items: []`, `page=2`, `limit=1`, `total=1`, `total_pages=1`, `next_cursor: null`.\n\n### Фактический результат\nФиксируется в Runner."
+            },
+            "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+                "pm.test('Вторая страница пуста, общее число результатов не меняется', () => {",
+                "    const feed = pm.response.json();",
+                "    pm.expect(feed).to.include({ total: 1, limit: 1, page: 2, total_pages: 1, next_cursor: null });",
+                "    pm.expect(feed.items).to.deep.equal([]);",
+                "});"
+            ] } }]
+        },
+        {
+            "name": "DEDUP-04 — Пустая выдача при совпадении только с дублем",
+            "request": {
+                "method": "GET",
+                "url": "{{base_url}}/api/news?query={{duplicate_query}}",
+                "description": "### Предусловия\nТестовый API запущен, DEDUP-01 пройден. Полный заголовок дубля не совпадает с заголовком канона и не находит другие видимые материалы.\n\n### Приоритет\nP2 — граничный случай поиска по скрытому дублю.\n\n### Шаги\n1. Отправить `GET /api/news` с полным заголовком дубля в `query`.\n2. Проверить список и поля пагинации.\n\n### Ожидаемый результат\nHTTP `200 OK`, `Content-Type: application/json`. `items: []`, `total=0`, `page=1`, `total_pages=1`, `next_cursor: null`. Проверяется пустая выдача, а не пустой кластер.\n\n### Фактический результат\nФиксируется в Runner."
+            },
+            "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+                "pm.test('Пустой результат без дублей', () => {",
+                "    const feed = pm.response.json();",
+                "    pm.expect(feed).to.include({ total: 0, page: 1, total_pages: 1, next_cursor: null });",
+                "    pm.expect(feed.items).to.deep.equal([]);",
+                "});"
+            ] } }]
+        }
+    ]
+}

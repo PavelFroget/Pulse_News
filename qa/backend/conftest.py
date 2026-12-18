@@ -4,12 +4,15 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 TMP_DIR = tempfile.mkdtemp(prefix="pulsenews-tests-")
 os.environ["DATABASE_URL"] = f"sqlite:///{Path(TMP_DIR, 'test.db').as_posix()}"
 os.environ["SEED_ON_START"] = "false"
 os.environ["ENABLE_SCHEDULER"] = "false"
+os.environ["API_RATE_LIMIT_ENABLED"] = "false"
+os.environ["CORS_ORIGINS"] = "http://localhost:5173,http://127.0.0.1:5173"
 os.environ["SECRET_KEY"] = "test-secret-key-pulsenews-2026-at-least-32-bytes"
 
 import pytest  # noqa: E402
@@ -26,8 +29,8 @@ def prepare_database():
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
-        seed_dev_accounts(db)
         seed_database(db)
+        seed_dev_accounts(db)
     finally:
         db.close()
     yield

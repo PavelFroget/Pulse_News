@@ -8,8 +8,8 @@ from sqlalchemy import desc
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
-from backend.app.schemas import BookmarkCreate, BookmarkOut, NewsOut
-from backend.app.security import get_current_user
+from backend.app.schemas import DatabaseId, BookmarkCreate, BookmarkOut, NewsOut
+from backend.app.security import ensure_owner, get_self_user, require_premium
 from backend.db.database import get_db
 from backend.db.models import Bookmark, News, User
 
@@ -32,11 +32,11 @@ def _bookmark_query(db: Session, user_id: int):
         joinedload(Bookmark.news).joinedload(News.category),
         joinedload(Bookmark.news).joinedload(News.region),
         joinedload(Bookmark.news).selectinload(News.tags),
-    ).filter(Bookmark.user_id == user_id)
+    ).join(Bookmark.news).filter(Bookmark.user_id == user_id, News.content_status != "deleted")
 
 
 @router.get("", response_model=List[BookmarkOut])
-def list_bookmarks(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_bookmarks(current_user: User = Depends(get_self_user), db: Session = Depends(get_db)):
     rows = (
         _bookmark_query(db, current_user.id)
         .order_by(desc(Bookmark.created_at))
@@ -55,11 +55,12 @@ def list_bookmarks(current_user: User = Depends(get_current_user), db: Session =
 @router.post("", status_code=status.HTTP_201_CREATED)
 def add_bookmark(
     payload: BookmarkCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
+    ensure_owner(payload.user_id, current_user)
     news = db.query(News).filter(News.id == payload.news_id).first()
-    if not news:
+    if not news or news.deleted:
         raise HTTPException(status_code=404, detail="Новость не найдена")
     existing = (
         db.query(Bookmark)
@@ -93,8 +94,8 @@ def add_bookmark(
 
 @router.delete("/{news_id}", status_code=status.HTTP_200_OK)
 def remove_bookmark(
-    news_id: int,
-    current_user: User = Depends(get_current_user),
+    news_id: DatabaseId,
+    current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
     bookmark = (
@@ -112,13 +113,9 @@ def remove_bookmark(
 @router.get("/export")
 def export_bookmarks(
     format: str = "json",
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_premium),
     db: Session = Depends(get_db),
 ):
-    role = current_user.role.name if current_user.role else "user"
-    if role not in {"premium", "admin"}:
-        raise HTTPException(status_code=403, detail="Экспорт доступен на тарифах Premium и Admin")
-
     rows = (
         _bookmark_query(db, current_user.id)
         .order_by(desc(Bookmark.created_at))

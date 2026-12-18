@@ -73,7 +73,7 @@ export function AuthProvider({ children }) {
   }, [])
 
   const register = useCallback(async (payload) => {
-    const data = await api('/auth/register', { method: 'POST', body: payload })
+    const data = await api('/auth/register', { method: 'POST', body: payload, idempotency: true })
     setSession(data)
     setUser(data.user)
     return data.user

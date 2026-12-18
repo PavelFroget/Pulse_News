@@ -14,7 +14,6 @@ from datetime import datetime, timedelta
 from backend.ml_models.service import (
     NewsAnalyzerML,
     NewsClassifierService,
-    analyze,
     clickbait_score,
     detect_date,
     detect_language,

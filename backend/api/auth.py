@@ -6,8 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
+from backend.app.idempotency import RequestKey, idempotent
 from backend.app.rate_limiter import login_rate_limiter
 from backend.app.schemas import (
+    DatabaseId,
     EmailChangeRequest,
     PasswordChangeRequest,
     PasswordResetConfirm,
@@ -20,16 +22,19 @@ from backend.app.schemas import (
     UserRegister,
 )
 from backend.app.security import (
+    access_token_scheme,
     create_user_session,
-    get_current_user,
+    decode_token,
+    ensure_owner,
+    get_self_user,
     hash_password,
     hash_token,
+    require_admin,
     revoke_refresh_session,
     revoke_user_sessions,
     rotate_refresh_token,
     validate_password_strength,
     verify_password,
-    require_admin,
 )
 from backend.db.database import get_db
 from backend.db.models import PasswordResetToken, Role, User, UserConsent, UserPreference, UserSession
@@ -108,7 +113,14 @@ def _token_response(user: User, access: str) -> TokenResponse:
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: UserRegister, request: Request, response: Response, db: Session = Depends(get_db)):
+@idempotent(TokenResponse)
+def register(
+    payload: UserRegister,
+    request: Request,
+    response: Response,
+    request_key: RequestKey,
+    db: Session = Depends(get_db),
+):
     if not payload.consent:
         raise HTTPException(status_code=400, detail="Необходимо согласие на обработку персональных данных")
     validate_password_strength(payload.password)
@@ -119,7 +131,7 @@ def register(payload: UserRegister, request: Request, response: Response, db: Se
 
     role = db.query(Role).filter(Role.name == "user").first()
     if not role:
-        raise HTTPException(status_code=500, detail="Роли не инициализированы. Запустите seed базы данных.")
+        raise HTTPException(status_code=503, detail="Регистрация временно недоступна")
 
     user = User(
         email=email,
@@ -149,10 +161,8 @@ def register(payload: UserRegister, request: Request, response: Response, db: Se
             ip_hash=hash_token(login_rate_limiter.get_client_ip(request)),
         )
     )
-    db.commit()
-    db.refresh(user)
 
-    access, refresh = create_user_session(db, user, _device(request))
+    access, refresh = create_user_session(db, user, _device(request), commit=False)
     _set_auth_cookies(response, refresh)
     return _token_response(user, access)
 
@@ -198,13 +208,26 @@ def logout(
     request: Request,
     response: Response,
     all_devices: bool = False,
+    token: str | None = Depends(access_token_scheme),
     db: Session = Depends(get_db),
 ):
+    # A bearer access token is sent explicitly by the caller (never ambient),
+    # so a header-authenticated logout does not need CSRF protection. Browser
+    # logout uses the HttpOnly refresh cookie and always requires CSRF.
+    csrf_header = request.headers.get(CSRF_HEADER_NAME)
+    if token and csrf_header is None:
+        payload = decode_token(token)
+        session_id = None if all_devices else int(payload["sid"])
+        revoked = revoke_user_sessions(db, int(payload["sub"]), session_id)
+        db.commit()
+        _clear_auth_cookies(response)
+        return {"message": "Сессия завершена", "revoked_sessions": revoked}
+
     _verify_csrf(request)
-    token = request.cookies.get(REFRESH_COOKIE_NAME)
+    refresh_token = request.cookies.get(REFRESH_COOKIE_NAME)
     revoked = 0
-    if token:
-        revoked = revoke_refresh_session(db, token, all_devices=all_devices)
+    if refresh_token:
+        revoked = revoke_refresh_session(db, refresh_token, all_devices=all_devices)
         if revoked:
             db.commit()
     _clear_auth_cookies(response)
@@ -212,7 +235,7 @@ def logout(
 
 
 @router.get("/me", response_model=UserOut)
-def get_me(current_user: User = Depends(get_current_user)):
+def get_me(current_user: User = Depends(get_self_user)):
     return current_user
 
 
@@ -220,9 +243,10 @@ def get_me(current_user: User = Depends(get_current_user)):
 def change_password(
     payload: PasswordChangeRequest,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
+    ensure_owner(payload.user_id, current_user)
     login_rate_limiter.check_rate_limit(request, current_user.email)
     if not verify_password(payload.current_password, current_user.password_hash):
         login_rate_limiter.record_failure(request, current_user.email)
@@ -243,9 +267,10 @@ def change_password(
 def change_email(
     payload: EmailChangeRequest,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
+    ensure_owner(payload.user_id, current_user)
     login_rate_limiter.check_rate_limit(request, current_user.email)
     if not verify_password(payload.password, current_user.password_hash):
         login_rate_limiter.record_failure(request, current_user.email)
@@ -266,7 +291,7 @@ def change_email(
 
 
 @router.get("/sessions", response_model=List[SessionOut])
-def list_sessions(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_sessions(current_user: User = Depends(get_self_user), db: Session = Depends(get_db)):
     return (
         db.query(UserSession)
         .filter(UserSession.user_id == current_user.id, UserSession.is_active.is_(True))
@@ -277,17 +302,15 @@ def list_sessions(current_user: User = Depends(get_current_user), db: Session = 
 
 @router.delete("/sessions/{session_id}")
 def revoke_session(
-    session_id: int,
-    current_user: User = Depends(get_current_user),
+    session_id: DatabaseId,
+    current_user: User = Depends(get_self_user),
     db: Session = Depends(get_db),
 ):
-    session = (
-        db.query(UserSession)
-        .filter(UserSession.id == session_id, UserSession.user_id == current_user.id)
-        .first()
-    )
+    session = db.get(UserSession, session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Сессия не найдена")
+    if session.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Недостаточно прав")
     revoke_user_sessions(db, current_user.id, session_id)
     db.commit()
     return {"message": "Сессия отозвана"}

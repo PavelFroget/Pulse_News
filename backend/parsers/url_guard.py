@@ -4,8 +4,6 @@ import socket
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
-import httpx
-
 MAX_REDIRECTS = 5
 
 

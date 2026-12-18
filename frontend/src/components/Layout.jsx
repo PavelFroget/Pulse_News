@@ -1,21 +1,21 @@
+import { useAuth } from '../context/AuthContext'
+import AdSlot from './AdSlot'
 import { Outlet, useLocation } from 'react-router-dom'
 import Footer from './Footer'
 import Navbar from './Navbar'
 
 export default function Layout() {
   const { pathname } = useLocation()
+  const { loading, hasRole } = useAuth()
+  const showAds = !loading && !hasRole('premium', 'admin')
   const isPremium = pathname === '/premium' || pathname === '/subscription'
 
   return (
     <div className={`relative flex min-h-screen flex-col overflow-x-clip ${isPremium ? 'premium-layout' : ''}`}>
       {/* full-screen FX: CRT scanlines + grain + vignette */}
-      {!isPremium && (
-        <>
-          <div className="fx-scanlines" aria-hidden="true" />
-          <div className="fx-noise" aria-hidden="true" />
-          <div className="fx-vignette" aria-hidden="true" />
-        </>
-      )}
+      <div className="fx-scanlines" aria-hidden="true" />
+      <div className="fx-noise" aria-hidden="true" />
+      <div className="fx-vignette" aria-hidden="true" />
 
       {/* decorative side rails */}
       <span
@@ -32,9 +32,20 @@ export default function Layout() {
       </span>
 
       <Navbar />
-      <main className="relative flex-1">
-        <Outlet />
-      </main>
+      {showAds && <div className="container-page pt-5"><AdSlot position="top" /></div>}
+      <div className={showAds
+        ? 'mx-auto grid w-full max-w-[1920px] flex-1 grid-cols-1 min-[1600px]:grid-cols-[minmax(0,1fr)_332px]'
+        : 'flex flex-1 flex-col'}>
+        <main className="relative min-w-0 flex-1">
+          <Outlet />
+        </main>
+        {showAds && (
+          <div className="px-4 pt-6 min-[1600px]:pl-0 min-[1600px]:pr-8">
+            <AdSlot position="side" />
+          </div>
+        )}
+      </div>
+      {showAds && <div className="container-page pt-6"><AdSlot position="bottom" /></div>}
       <Footer />
     </div>
   )
