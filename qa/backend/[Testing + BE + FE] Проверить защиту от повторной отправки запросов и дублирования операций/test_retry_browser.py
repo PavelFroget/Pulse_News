@@ -11,7 +11,7 @@ from fastapi import FastAPI
 
 from backend.app.frontend import install_frontend
 from backend.db.database import SessionLocal
-from backend.db.models import Bookmark, Payment, Subscription, User, UserSession
+from backend.db.models import Bookmark, Payment, Subscription, Tag, User, UserSession
 from backend.main import app
 
 pw = pytest.importorskip("playwright.sync_api")
@@ -115,10 +115,13 @@ def account_sessions(email):
         return db.query(UserSession).filter_by(user_id=users[0].id).count()
 
 
-def hold_requests(page, pattern):
+def hold_requests(page, pattern, method=None):
     held = []
 
     def hold(route):
+        if method and route.request.method != method:
+            route.continue_()
+            return
         held.append(route)
 
     page.route(pattern, hold)
@@ -138,7 +141,22 @@ def test_registration_double_click_sends_one_request(page):
     assert len(held) == account_sessions(email) == 1
 
 
-@pytest.mark.xfail(strict=True, raises=RegistrationRetryRejected, reason="QA27-FE-01: no key on registration retry")
+def test_registration_repeated_enter_sends_one_request(page):
+    email, submit = registration_form(page)
+    password = page.get_by_label("Пароль", exact=True)
+    pattern = "**/api/auth/register"
+    held = hold_requests(page, pattern)
+    with page.expect_request(pattern):
+        password.press("Enter")
+    password.press("Enter")
+    page.wait_for_timeout(300)
+    expect(submit).to_be_disabled()
+    assert len(held) == 1
+    held[0].continue_()
+    expect(page.get_by_role("button", name=re.compile(re.escape(email)))).to_be_visible()
+    assert len(held) == account_sessions(email) == 1
+
+
 def test_registration_retry_after_response_loss_recovers_the_account(page):
     email, submit = registration_form(page)
     pattern = "**/api/auth/register"
@@ -162,6 +180,132 @@ def test_registration_retry_after_response_loss_recovers_the_account(page):
     assert keys[0] and keys[0] == keys[1]
     assert second.status == 201 and first.json() == second.json()
     expect(page.get_by_role("button", name=re.compile(re.escape(email)))).to_be_visible()
+
+
+def test_tag_double_click_then_retry_after_response_loss(page):
+    login(page, {"email": "admin@pulsenews.local", "password": "Admin123!"})
+    page.goto("/admin")
+    page.get_by_role("button", name="ТЕГИ", exact=True).click()
+    unique = f"qa27-tag-{uuid4().hex}"
+    name_input = page.get_by_label("Название тега")
+    slug_input = page.get_by_label("Slug", exact=True)
+    expect(name_input).to_be_visible()
+    name_input.fill(unique)
+    slug_input.fill(unique)
+    submit = page.locator("form").filter(has_text="add://tag").locator("button[type=submit]")
+
+    pattern = "**/api/tags"
+    held = hold_requests(page, pattern, method="POST")
+    try:
+        with page.expect_request(lambda request: request.method == "POST" and request.url.endswith("/api/tags")):
+            submit.dblclick()
+        expect(submit).to_be_disabled()
+        assert len(held) == 1
+
+        first = held[0].fetch()
+        assert first.status == 201
+        held[0].abort("timedout")
+        expect(submit).to_be_enabled()
+
+        with page.expect_request(lambda request: request.method == "POST" and request.url.endswith("/api/tags")):
+            submit.click()
+        assert len(held) == 2
+        keys = [route.request.headers.get("idempotency-key") for route in held]
+        assert keys[0] and keys[0] == keys[1]
+        assert held[0].request.post_data == held[1].request.post_data
+        second = held[1].fetch()
+        assert second.status == 201 and second.json() == first.json()
+        held[1].fulfill(response=second)
+        expect(page.get_by_text("Тег успешно создан")).to_be_visible()
+        with SessionLocal() as db:
+            assert db.query(Tag).filter_by(slug=unique.lower()).count() == 1
+    finally:
+        page.unroute(pattern)
+        with SessionLocal() as db:
+            db.query(Tag).filter_by(slug=unique.lower()).delete()
+            db.commit()
+
+
+def test_tag_changed_form_data_gets_new_idempotency_key(page):
+    login(page, {"email": "admin@pulsenews.local", "password": "Admin123!"})
+    page.goto("/admin")
+    page.get_by_role("button", name="ТЕГИ", exact=True).click()
+    first_unique = f"qa27-tag-{uuid4().hex}"
+    second_unique = f"qa27-tag-{uuid4().hex}"
+    name_input = page.get_by_label("Название тега")
+    slug_input = page.get_by_label("Slug", exact=True)
+    expect(name_input).to_be_visible()
+    name_input.fill(first_unique)
+    slug_input.fill(first_unique)
+    submit = page.locator("form").filter(has_text="add://tag").locator("button[type=submit]")
+
+    pattern = "**/api/tags"
+    held = hold_requests(page, pattern, method="POST")
+    try:
+        with page.expect_request(lambda request: request.method == "POST" and request.url.endswith("/api/tags")):
+            submit.click()
+        assert len(held) == 1
+        first = held[0].fetch()
+        assert first.status == 201
+        held[0].abort("timedout")
+        expect(submit).to_be_enabled()
+
+        name_input.fill(second_unique)
+        slug_input.fill(second_unique)
+        with page.expect_request(lambda request: request.method == "POST" and request.url.endswith("/api/tags")):
+            submit.click()
+        assert len(held) == 2
+        first_key = held[0].request.headers.get("idempotency-key")
+        second_key = held[1].request.headers.get("idempotency-key")
+        assert first_key and second_key and first_key != second_key
+        assert held[0].request.post_data != held[1].request.post_data
+        second = held[1].fetch()
+        assert second.status == 201
+        held[1].fulfill(response=second)
+        expect(page.get_by_text("Тег успешно создан")).to_be_visible()
+        with SessionLocal() as db:
+            assert db.query(Tag).filter_by(slug=first_unique.lower()).count() == 1
+            assert db.query(Tag).filter_by(slug=second_unique.lower()).count() == 1
+    finally:
+        page.unroute(pattern)
+        with SessionLocal() as db:
+            for slug in (first_unique.lower(), second_unique.lower()):
+                db.query(Tag).filter_by(slug=slug).delete()
+            db.commit()
+
+
+def test_tag_repeated_enter_sends_one_request(page):
+    login(page, {"email": "admin@pulsenews.local", "password": "Admin123!"})
+    page.goto("/admin")
+    page.get_by_role("button", name="ТЕГИ", exact=True).click()
+    unique = f"qa27-tag-{uuid4().hex}"
+    name_input = page.get_by_label("Название тега")
+    slug_input = page.get_by_label("Slug", exact=True)
+    expect(name_input).to_be_visible()
+    name_input.fill(unique)
+    slug_input.fill(unique)
+
+    pattern = "**/api/tags"
+    held = hold_requests(page, pattern, method="POST")
+    try:
+        with page.expect_request(lambda request: request.method == "POST" and request.url.endswith("/api/tags")):
+            name_input.press("Enter")
+        name_input.press("Enter")
+        page.wait_for_timeout(300)
+        submit = page.locator("form").filter(has_text="add://tag").locator("button[type=submit]")
+        expect(submit).to_be_disabled()
+        assert len(held) == 1
+        result = held[0].fetch()
+        assert result.status == 201
+        held[0].fulfill(response=result)
+        expect(page.get_by_text("Тег успешно создан")).to_be_visible()
+        with SessionLocal() as db:
+            assert db.query(Tag).filter_by(slug=unique.lower()).count() == 1
+    finally:
+        page.unroute(pattern)
+        with SessionLocal() as db:
+            db.query(Tag).filter_by(slug=unique.lower()).delete()
+            db.commit()
 
 
 def test_premium_double_click_then_retry_after_response_loss(page, retry_account):

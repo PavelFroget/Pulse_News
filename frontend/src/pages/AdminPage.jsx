@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import PageHeader from '../components/PageHeader'
 import {
   Chart,
@@ -26,6 +26,7 @@ export default function AdminPage() {
 
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
+  const tagSubmittingRef = useRef(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
@@ -80,6 +81,8 @@ export default function AdminPage() {
   // Tags CRUD
   const addTag = async (e) => {
     e.preventDefault()
+    if (tagSubmittingRef.current) return
+    tagSubmittingRef.current = true
     setBusy('add-tag')
     setError('')
     try {
@@ -87,6 +90,7 @@ export default function AdminPage() {
       await api('/tags', {
         method: 'POST',
         body: { name: tagForm.name.trim(), slug, is_system: tagForm.is_system },
+        idempotency: true,
       })
       setTagForm({ name: '', slug: '', is_system: false })
       notify('Тег успешно создан')
@@ -95,6 +99,7 @@ export default function AdminPage() {
     } catch (err) {
       setError(err.message)
     } finally {
+      tagSubmittingRef.current = false
       setBusy('')
     }
   }

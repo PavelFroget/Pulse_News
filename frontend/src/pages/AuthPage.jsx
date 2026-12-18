@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, Lock, Mail, Pulse, Shield, Sparkles, UserIcon } from '../components/Icons'
 import { useAuth } from '../context/AuthContext'
@@ -34,6 +34,7 @@ export default function AuthPage() {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const busyRef = useRef(false)
 
   // Password reset state
   const [resetToken, setResetToken] = useState('')
@@ -44,6 +45,8 @@ export default function AuthPage() {
 
   const submit = async (event) => {
     event.preventDefault()
+    if (busyRef.current) return
+    busyRef.current = true
     setError('')
     setMessage('')
     setBusy(true)
@@ -62,6 +65,7 @@ export default function AuthPage() {
     } catch (err) {
       setError(err.message)
     } finally {
+      busyRef.current = false
       setBusy(false)
     }
   }
