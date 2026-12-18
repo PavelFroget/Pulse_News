@@ -1,0 +1,161 @@
+{
+  "started_at_utc": "2026-12-18T19:55:25.406484+00:00",
+  "phases": {
+    "steady": {
+      "target_rps": 20,
+      "rps": 20.0,
+      "requests": 2400,
+      "dropped": 0,
+      "errors": 0,
+      "feed_cache_hits": 1428,
+      "feed_cached": {
+        "p50_ms": 12.26,
+        "p95_ms": 23.38,
+        "p99_ms": 29.41
+      },
+      "routes": {
+        "feed": {
+          "p50_ms": 12.31,
+          "p95_ms": 23.4,
+          "p99_ms": 29.6,
+          "status_counts": {
+            "200": 1440
+          }
+        },
+        "user": {
+          "p50_ms": 19.12,
+          "p95_ms": 30.55,
+          "p99_ms": 36.67,
+          "status_counts": {
+            "200": 480
+          }
+        },
+        "ai": {
+          "p50_ms": 14.05,
+          "p95_ms": 23.49,
+          "p99_ms": 28.08,
+          "status_counts": {
+            "200": 360
+          }
+        },
+        "login": {
+          "p50_ms": 94.97,
+          "p95_ms": 115.43,
+          "p99_ms": 123.87,
+          "status_counts": {
+            "200": 120
+          }
+        }
+      },
+      "start_seconds": 0.0,
+      "end_seconds": 120.01
+    },
+    "peak": {
+      "target_rps": 60,
+      "rps": 59.97,
+      "requests": 1200,
+      "dropped": 0,
+      "errors": 0,
+      "feed_cache_hits": 716,
+      "feed_cached": {
+        "p50_ms": 2.12,
+        "p95_ms": 28.56,
+        "p99_ms": 33.6
+      },
+      "routes": {
+        "feed": {
+          "p50_ms": 2.12,
+          "p95_ms": 27.75,
+          "p99_ms": 33.6,
+          "status_counts": {
+            "200": 720
+          }
+        },
+        "user": {
+          "p50_ms": 13.28,
+          "p95_ms": 34.6,
+          "p99_ms": 54.18,
+          "status_counts": {
+            "200": 240
+          }
+        },
+        "ai": {
+          "p50_ms": 11.1,
+          "p95_ms": 28.26,
+          "p99_ms": 36.37,
+          "status_counts": {
+            "200": 180
+          }
+        },
+        "login": {
+          "p50_ms": 97.24,
+          "p95_ms": 122.21,
+          "p99_ms": 149.77,
+          "status_counts": {
+            "200": 60
+          }
+        }
+      },
+      "start_seconds": 120.01,
+      "end_seconds": 140.02
+    },
+    "recovery": {
+      "target_rps": 20,
+      "rps": 20.0,
+      "requests": 1800,
+      "dropped": 0,
+      "errors": 0,
+      "feed_cache_hits": 1071,
+      "feed_cached": {
+        "p50_ms": 12.47,
+        "p95_ms": 25.75,
+        "p99_ms": 28.52
+      },
+      "routes": {
+        "feed": {
+          "p50_ms": 12.49,
+          "p95_ms": 25.72,
+          "p99_ms": 28.52,
+          "status_counts": {
+            "200": 1080
+          }
+        },
+        "user": {
+          "p50_ms": 19.31,
+          "p95_ms": 34.73,
+          "p99_ms": 43.43,
+          "status_counts": {
+            "200": 360
+          }
+        },
+        "ai": {
+          "p50_ms": 13.91,
+          "p95_ms": 23.61,
+          "p99_ms": 29.35,
+          "status_counts": {
+            "200": 270
+          }
+        },
+        "login": {
+          "p50_ms": 98.64,
+          "p95_ms": 123.41,
+          "p99_ms": 204.03,
+          "status_counts": {
+            "200": 90
+          }
+        }
+      },
+      "start_seconds": 140.02,
+      "end_seconds": 230.03
+    }
+  },
+  "resources": [],
+  "rate_limit": {
+    "accepted": 60,
+    "rejected": 1,
+    "status": 429,
+    "retry_after_seconds": 60,
+    "two_sessions": true,
+    "two_targets": false
+  }
+}
