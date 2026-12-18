@@ -155,7 +155,12 @@ function LegalBlock() {
             <p>
               Запросить возврат можно в течение <strong>14 дней</strong> после оплаты, если вы не пользовались
               расширенными функциями. Напишите на{' '}
-              <a href="mailto:support@pulsenews.local" className="link-brut">support@pulsenews.local</a> с email
+              <a
+                href="mailto:support@pulsenews.local"
+                className="text-acid underline underline-offset-4 [overflow-wrap:anywhere] hover:text-ink hover:decoration-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acid"
+              >
+                support@pulsenews.local
+              </a> с email
               аккаунта и датой платежа.
             </p>
             <p>
