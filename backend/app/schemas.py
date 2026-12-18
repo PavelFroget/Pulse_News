@@ -329,6 +329,8 @@ class TelegramMedia(BaseModel):
 class TelegramMetadata(BaseModel):
     entities: List[TelegramEntity] = Field(default_factory=list)
     media: List[TelegramMedia] = Field(default_factory=list)
+    forward_origin: Optional[dict] = None
+    post_kind: Optional[str] = None
 
 
 class NewsOut(ORMModel):
@@ -348,6 +350,7 @@ class NewsOut(ORMModel):
     canonical_news_id: Optional[int] = None
     content_status: str = "active"
     deleted: bool = False
+    raw_message_ref: Optional[str] = None
     telegram_metadata: Optional[TelegramMetadata] = None
     source: Optional[SourceOut] = None
     category: Optional[CategoryOut] = None

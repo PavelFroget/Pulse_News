@@ -220,7 +220,7 @@ class Source(Base):
     url = Column(String(500), unique=True, nullable=False)
     name = Column(String(255), nullable=False)
     parse_frequency = Column(Integer, default=60, nullable=False)
-    status = Column(String(50), default="active", nullable=False)  # active | paused | error
+    status = Column(String(50), default="active", nullable=False)  # active | paused | error | suspended
     last_parsed_at = Column(DateTime, nullable=True)
     legal_consent_flag = Column(Boolean, default=True, nullable=False)
     editorial_policy_url = Column(String(500), nullable=True)
@@ -228,6 +228,11 @@ class Source(Base):
     source_quality_score = Column(Float, default=0.8, nullable=False)
     telegram_channel_id = Column(String(100), nullable=True)
     access_method = Column(String(50), default="scraper", nullable=True)
+    auth_error_count = Column(Integer, default=0, nullable=False)
+    retry_after_at = Column(DateTime, nullable=True)
+    gap_started_at = Column(DateTime, nullable=True)
+    pending_gap_ids = Column(JSON, nullable=True)
+    gap_cutoff_id = Column(Integer, default=0, nullable=False)
 
     news = relationship("News", back_populates="source")
 
@@ -253,6 +258,7 @@ class News(Base):
     cluster_id = Column(Integer, nullable=True, index=True)
     canonical_news_id = Column(Integer, ForeignKey("news.id", ondelete="SET NULL"), nullable=True)
     external_message_id = Column(String(100), nullable=True)
+    raw_message_ref = Column(String(255), nullable=True)
     telegram_metadata = Column(JSON, nullable=True)
     language_code = Column(String(10), default="ru", nullable=False)
     is_explicit = Column(Boolean, default=False, nullable=False)
@@ -339,6 +345,19 @@ class IdempotencyKey(Base):
     request_hash = Column(String(64), nullable=False)
     response = Column(Text)
     created_at = Column(DateTime, nullable=False, index=True)
+
+
+class TelegramPostEvent(Base):
+    """Outbox event published after a new Telegram post is persisted."""
+    __tablename__ = "telegram_post_events"
+
+    id = Column(Integer, primary_key=True)
+    event_type = Column(String(64), default="telegram.post.created", nullable=False, index=True)
+    source_id = Column(Integer, ForeignKey("sources.id", ondelete="CASCADE"), nullable=False, index=True)
+    news_id = Column(Integer, ForeignKey("news.id", ondelete="CASCADE"), nullable=False, index=True)
+    raw_message_ref = Column(String(255), nullable=False)
+    payload = Column(JSON, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 
 class NewsFingerprint(Base):

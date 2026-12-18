@@ -24,7 +24,7 @@ from backend.db.database import SessionLocal, init_db
 from backend.db.models import Source
 from backend.db.session import DatabaseUnavailable
 from backend.parsers.base import get_parser_for_source
-from backend.parsers.runner import parse_source
+from backend.parsers.runner import parse_source, telegram_access_method
 from backend.parsers.telegram_parser import extract_channel_handle
 
 logging.basicConfig(
@@ -111,6 +111,7 @@ def sync_markdown_sources_to_db(db: Session, file_path: Optional[Path | str] = N
                 status="active",
                 legal_consent_flag=True,
                 telegram_channel_id=(extract_channel_handle(url) or None) if s_data["type"] == "telegram" else None,
+                access_method=telegram_access_method() if s_data["type"] == "telegram" else "scraper",
             )
             db.add(new_source)
             added_count += 1

@@ -44,4 +44,16 @@ def _init_schema(conn: Connection) -> None:
             conn.exec_driver_sql("ALTER TABLE news ADD COLUMN image_url VARCHAR(1000)")
         if "telegram_metadata" not in columns:
             conn.exec_driver_sql("ALTER TABLE news ADD COLUMN telegram_metadata JSON")
+        if "raw_message_ref" not in columns:
+            conn.exec_driver_sql("ALTER TABLE news ADD COLUMN raw_message_ref VARCHAR(255)")
+        source_columns = {column["name"] for column in inspect(conn).get_columns("sources")}
+        for name, ddl in (
+            ("auth_error_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("retry_after_at", "TIMESTAMP"),
+            ("gap_started_at", "TIMESTAMP"),
+            ("pending_gap_ids", "JSON"),
+            ("gap_cutoff_id", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if name not in source_columns:
+                conn.exec_driver_sql(f"ALTER TABLE sources ADD COLUMN {name} {ddl}")
         migrate_news_dedup(conn)
