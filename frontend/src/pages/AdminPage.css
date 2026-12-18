@@ -1,0 +1,92 @@
+.admin-page {
+  overflow-wrap: anywhere;
+}
+
+.admin-page > :first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  flex-direction: column;
+  padding: 1rem 1rem 1.5rem;
+}
+
+.admin-page > :first-child > div + div {
+  margin-top: 0;
+}
+
+@media (min-width: 900px) {
+  .admin-page > :first-child {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+.admin-page :is(.tech, .tech-acid, .stat-label, .terminal-title, .label,
+  .btn-primary, .badge-accent, .badge-slate, .badge-amber, .select),
+.admin-page .table-base thead th {
+  font-size: 1rem;
+  line-height: 1.5;
+  letter-spacing: 0.025em;
+}
+
+.admin-page .input,
+.admin-page .table-base {
+  font-size: 1.125rem;
+}
+
+.admin-page .table-wrap {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.admin-page .table-base {
+  min-width: 0;
+}
+
+.admin-page .table-base .select {
+  min-width: 12rem;
+}
+
+@container (max-width: 970px) {
+  .admin-page .table-base,
+  .admin-page .table-base tbody {
+    display: block;
+  }
+
+  .admin-page .table-base thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .admin-page .table-base tr {
+    display: grid;
+    gap: 1rem;
+    padding: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  }
+
+  .admin-page .table-base tr + tr {
+    border-top: 2px solid #2b2b2b;
+  }
+
+  .admin-page .table-base tbody td {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+
+  .admin-page .table-base td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.25rem;
+    font-size: 1rem;
+    color: #9b9b9b;
+  }
+
+  .admin-page .table-base td > .flex {
+    justify-content: flex-start;
+  }
+}
