@@ -10,6 +10,17 @@
 
 ## Стек технологий
 
+- Backend: Python 3.11+ (в Docker-образе 3.12), FastAPI, SQLAlchemy 2, Pydantic Settings, SQLite (локально) / PostgreSQL (стенд), JWT, APScheduler, Telethon.
+- Frontend: Node.js 20+ (в Docker-образе 20/22), React 18, Vite 5, React Router, Tailwind CSS.
+- Развёртывание: Docker Compose (опционально), start-скрипты для Windows.
+
+## Требования к окружению
+
+- Python 3.11 или новее (`python --version`).
+- Node.js 20 или новее и npm (`node --version`, `npm --version`) — для запуска интерфейса без Docker.
+- Docker Desktop с Compose 2.24+ — только для запуска через Docker.
+- Свободные локальные порты `8000` (API) и `5173` (интерфейс).
+
 ## Запуск через Docker
 
 Из корня репозитория, с запущенным Docker и Compose 2.24+:
@@ -48,6 +59,15 @@ npm run dev -- --host 127.0.0.1 --strictPort
 ```
 
 Vite проксирует `/api` на `127.0.0.1:8000`. Для проверки сборки интерфейса выполните `npm run build` из `frontend/`.
+
+Проверка после запуска (в третьем терминале из корня):
+
+```sh
+curl http://127.0.0.1:8000/api/health
+curl http://127.0.0.1:5173/api/health
+```
+
+Ожидается `200` и JSON с `"db":"up"`. После этого откройте <http://127.0.0.1:5173> — интерфейс доступен, Swagger UI — на <http://127.0.0.1:8000/api/docs>. В деморежиме доступны тестовые аккаунты `user@pulsenews.local` / `Demo123!`, `premium@pulsenews.local` / `Demo123!`, `admin@pulsenews.local` / `Admin123!`.
 
 ## Настройки `.env`
 
