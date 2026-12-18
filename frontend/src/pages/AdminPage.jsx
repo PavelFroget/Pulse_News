@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import './AdminPage.css'
 import PageHeader from '../components/PageHeader'
 import {
   Chart,
@@ -215,13 +216,13 @@ export default function AdminPage() {
     : []
 
   return (
-    <div className="container-page py-8">
+    <div className="container-page admin-page py-8">
       <PageHeader
         eyebrow="Служебный раздел"
         title="Панель управления"
         description=""
         actions={
-          <button type="button" onClick={parseAll} disabled={busy === 'parse-all'} className="btn-primary btn-sm">
+          <button type="button" onClick={parseAll} disabled={busy === 'parse-all'} className="btn-primary">
             <Refresh className={`h-4 w-4 ${busy === 'parse-all' ? 'animate-spin' : ''}`} />
             {busy === 'parse-all' ? 'Запускаем…' : 'Запустить парсинг'}
           </button>
@@ -229,18 +230,18 @@ export default function AdminPage() {
       />
 
       {message && (
-        <div className="mt-4 flex items-center gap-2 border border-acid/50 bg-brand-50 px-4 py-3 font-mono text-xs text-slate-600">
+        <div className="mt-4 flex items-center gap-2 border border-acid/50 bg-brand-50 px-4 py-3 font-mono text-base text-slate-600">
           <Check className="h-4 w-4 shrink-0 text-acid" /> <span className="font-bold text-acid">OK://</span> {message}
         </div>
       )}
       {error && (
-        <div className="mt-4 border border-danger/60 bg-rose-50 px-4 py-3 font-mono text-xs text-danger">
+        <div className="mt-4 border border-danger/60 bg-rose-50 px-4 py-3 font-mono text-base text-danger">
           <span className="font-bold">ERR://</span> {error}
         </div>
       )}
 
       {/* KPI Stats Grid */}
-      <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+      <div className="mt-6 grid gap-3 sm:grid-cols-2 md:grid-cols-3 2xl:grid-cols-6">
         {statCards.map((card, index) => (
           <div key={card.label} className="stat-card">
             <span className="tech absolute right-2 top-2" aria-hidden="true">0{index + 1}</span>
@@ -266,7 +267,7 @@ export default function AdminPage() {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`inline-flex flex-1 items-center justify-center gap-2 border px-4 py-2.5 font-mono text-xs font-semibold uppercase tracking-[0.12em] transition min-w-[160px] ${
+              className={`inline-flex flex-auto items-center justify-center gap-2 border px-4 py-2.5 font-mono text-base font-semibold uppercase tracking-normal transition ${
                 tab === item.id
                   ? 'border-acid bg-acid text-black font-bold'
                   : 'border-transparent text-fog hover:border-line2 hover:bg-panel2 hover:text-acid'
@@ -295,7 +296,7 @@ export default function AdminPage() {
                   {tags.map((t) => (
                     <span
                       key={t.id}
-                      className="inline-flex items-center gap-1.5 border border-line2 bg-panel2 px-2.5 py-1 font-mono text-xs text-fog"
+                      className="inline-flex items-center gap-1.5 border border-line2 bg-panel2 px-2.5 py-1 font-mono text-base text-fog"
                     >
                       #{t.name}
                       <button
@@ -371,23 +372,23 @@ export default function AdminPage() {
                     const healthRow = health.find((item) => item.id === source.id)
                     return (
                       <tr key={source.id}>
-                        <td>
+                        <td data-label="Источник">
                           <div className="font-semibold text-slate-600">{source.name}</div>
-                          <div className="max-w-[260px] truncate font-mono text-[10px] text-dim">{source.url}</div>
+                          <div className="font-mono text-base text-dim">{source.url}</div>
                         </td>
-                        <td><span className="badge-slate uppercase">{source.type}</span></td>
-                        <td className="text-xs text-fog">{source.parse_frequency} мин</td>
-                        <td>
+                        <td data-label="Тип"><span className="badge-slate uppercase">{source.type}</span></td>
+                        <td data-label="Частота" className="text-base text-fog">{source.parse_frequency} мин</td>
+                        <td data-label="Статус">
                           <span className={source.status === 'active' ? 'badge-accent' : source.status === 'error' ? 'badge-amber' : 'badge-slate'}>
                             {source.status}
                           </span>
-                          {healthRow?.is_stale && <span className="ml-1 font-mono text-[10px] text-warn">устарел</span>}
+                          {healthRow?.is_stale && <span className="ml-1 font-mono text-base text-warn">устарел</span>}
                         </td>
-                        <td className="text-xs text-fog">
+                        <td data-label="Последний парсинг" className="text-base text-fog">
                           {source.last_parsed_at ? formatDate(source.last_parsed_at) : '—'}
                         </td>
-                        <td>
-                          <div className="flex items-center justify-end gap-1">
+                        <td data-label="Действия">
+                          <div className="flex flex-wrap items-center justify-end gap-1">
                             <button
                               type="button"
                               onClick={() => parseSource(source)}
@@ -438,7 +439,7 @@ export default function AdminPage() {
                   <span className="label">URL</span>
                   <input required type="url" value={sourceForm.url} onChange={(event) => setSourceForm({ ...sourceForm, url: event.target.value })} className="input" placeholder="https://example.com/rss" />
                 </label>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid sm:grid-cols-2 gap-3">
                   <label className="block">
                     <span className="label">Тип</span>
                     <select value={sourceForm.type} onChange={(event) => setSourceForm({ ...sourceForm, type: event.target.value })} className="select">
@@ -451,7 +452,7 @@ export default function AdminPage() {
                     <input type="number" min="5" value={sourceForm.parse_frequency} onChange={(event) => setSourceForm({ ...sourceForm, parse_frequency: event.target.value })} className="input" />
                   </label>
                 </div>
-                <label className="flex items-start gap-2.5 font-mono text-[11px] leading-5 text-fog">
+                <label className="flex items-start gap-2.5 font-mono text-base leading-5 text-fog">
                   <input
                     type="checkbox"
                     checked={sourceForm.legal_consent_flag}
@@ -481,35 +482,35 @@ export default function AdminPage() {
               <tbody>
                 {users.map((u) => (
                   <tr key={u.id}>
-                    <td className="font-mono text-[11px] text-dim">#{u.id}</td>
-                    <td>
+                    <td data-label="ID" className="font-mono text-base text-dim">#{u.id}</td>
+                    <td data-label="Email">
                       <div className="font-semibold text-slate-600">{u.email}</div>
                     </td>
-                    <td>
+                    <td data-label="Роль">
                       <select
                         value={u.role?.name || 'user'}
                         onChange={(event) => updateUser(u, { role: event.target.value })}
                         disabled={busy === `user-${u.id}`}
-                        className="select h-9 w-auto min-w-[140px] py-1 text-xs"
+                        className="select"
                       >
                         {Object.entries(roleLabels).map(([value, label]) => (
                           <option key={value} value={value}>{label}</option>
                         ))}
                       </select>
                     </td>
-                    <td>
+                    <td data-label="Статус">
                       <select
                         value={u.status}
                         onChange={(event) => updateUser(u, { status: event.target.value })}
                         disabled={busy === `user-${u.id}`}
-                        className="select h-9 w-auto min-w-[120px] py-1 text-xs"
+                        className="select"
                       >
                         <option value="active">active</option>
                         <option value="inactive">inactive</option>
                         <option value="banned">banned</option>
                       </select>
                     </td>
-                    <td className="text-xs text-fog">{formatDate(u.created_at, false)}</td>
+                    <td data-label="Регистрация" className="text-base text-fog">{formatDate(u.created_at, false)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -523,14 +524,14 @@ export default function AdminPage() {
                 <Shield className="h-5 w-5 text-acid" />
                 <div>
                   <p className="tech-acid">sys://parsers</p>
-                  <h2 className="font-display text-lg font-bold uppercase tracking-tight text-ink">Парсеры</h2>
+                  <h2 className="font-display text-xl font-bold uppercase tracking-tight text-ink">Парсеры</h2>
                 </div>
               </div>
               <div className="mt-4 space-y-2">
                 {health.map((item) => (
-                  <div key={item.id} className="flex items-center justify-between border border-line bg-panel2 px-3 py-2.5">
-                    <span className="font-mono text-xs font-semibold text-slate-600">{item.name}</span>
-                    <span className="flex items-center gap-2">
+                  <div key={item.id} className="flex flex-wrap gap-3 items-center justify-between border border-line bg-panel2 px-3 py-2.5">
+                    <span className="font-mono text-base font-semibold text-slate-600">{item.name}</span>
+                    <span className="flex flex-wrap items-center gap-2">
                       <span className={item.status === 'active' ? 'badge-accent' : 'badge-slate'}>{item.status}</span>
                       {item.is_stale && <span className="badge-amber">нет данных</span>}
                     </span>
@@ -540,11 +541,11 @@ export default function AdminPage() {
             </div>
             <div className="card p-6">
               <p className="tech-acid">sys://activity</p>
-              <h2 className="mt-1.5 font-display text-lg font-bold uppercase tracking-tight text-ink">Последняя активность</h2>
-              <p className="mt-3 font-mono text-xs leading-6 text-slate-600">
+              <h2 className="mt-1.5 font-display text-xl font-bold uppercase tracking-tight text-ink">Последняя активность</h2>
+              <p className="mt-3 font-mono text-lg leading-relaxed text-slate-600">
                 Последний успешный парсинг: {stats?.last_parse_at ? formatDate(stats.last_parse_at) : 'ещё не запускался'}
               </p>
-              <p className="mt-2 font-mono text-[11px] leading-6 text-dim">
+              <p className="mt-2 font-mono text-base leading-6 text-dim">
                 <span className="text-acid" aria-hidden="true">&gt;</span> парсер работает по расписанию каждые 15 минут
                 при включённом планировщике.
               </p>
