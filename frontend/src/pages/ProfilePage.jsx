@@ -23,17 +23,47 @@ const AVATAR_PRESETS = [
 
 function SectionCard({ code, title, hint, aside, children }) {
   return (
-    <section className="card p-6">
+    <section className="card p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="tech-acid">{code}</p>
           <h2 className="mt-1.5 font-display text-2xl font-bold uppercase tracking-tight text-ink">{title}</h2>
-          {hint && <p className="mt-1.5 font-mono text-[11px] leading-5 text-fog">{hint}</p>}
+          {hint && <p className="mt-1.5 font-mono text-base leading-6 text-fog">{hint}</p>}
         </div>
         {aside}
       </div>
       <div className="mt-5">{children}</div>
     </section>
+  )
+}
+
+function ProfileSidebar({ children }) {
+  const sidebar = useRef(null)
+  const [fits, setFits] = useState(false)
+
+  useEffect(() => {
+    const panel = sidebar.current
+    const header = document.querySelector('header')
+    const measure = () => {
+      const top = (header?.offsetHeight ?? 0) + 16
+      panel.style.top = `${top}px`
+      setFits(panel.offsetHeight + top + 16 <= window.innerHeight)
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(panel)
+    if (header) observer.observe(header)
+    window.addEventListener('resize', measure)
+    measure()
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [])
+
+  return (
+    <div ref={sidebar} className={`min-w-0 self-start ${fits ? 'lg:sticky' : ''}`}>
+      {children}
+    </div>
   )
 }
 
@@ -45,8 +75,8 @@ export default function ProfilePage() {
   const [sessions, setSessions] = useState([])
 
   const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [message, setMessage] = useState('')
+  const [saving, setSaving] = useState(null)
+  const [feedback, setFeedback] = useState(null)
   const [error, setError] = useState('')
 
   // Password change state
@@ -96,24 +126,42 @@ export default function ProfilePage() {
       const next = list.includes(id) ? list.filter((value) => value !== id) : [...list, id]
       return { ...prev, [key]: next }
     })
-    setMessage('')
+    setFeedback((previous) => previous?.key === key ? null : previous)
   }
 
-  const savePreferences = async () => {
-    setSaving(true)
-    setMessage('')
-    setError('')
+  const savePreferences = async (key) => {
+    if (saving) return
+    setSaving(key)
+    setFeedback(null)
     try {
-      const updated = await api('/users/preferences', { method: 'PUT', body: prefs })
-      setPrefs(updated)
-      setMessage('Настройки интересов сохранены. Персональная лента подстроилась под вас.')
+      const updated = await api('/users/preferences', {
+        method: 'PUT',
+        body: { user_id: user.id, [key]: prefs[key] },
+      })
+      // Preserve unsaved edits in the other section.
+      setPrefs((prev) => ({ ...prev, [key]: updated[key] }))
+      setFeedback({ key, text: key === 'favorite_tags' ? 'Теги сохранены' : 'Список источников сохранён' })
       await refreshUser()
     } catch (err) {
-      setError(err.message)
+      setFeedback({ key, text: err.message, failed: true })
     } finally {
-      setSaving(false)
+      setSaving(null)
     }
   }
+
+  const saveButton = (key) => (
+    <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
+      {feedback?.key === key && (
+        <span role={feedback.failed ? 'alert' : 'status'} className={feedback.failed ? 'text-danger' : 'text-acid'}>
+          {feedback.text}
+        </span>
+      )}
+      <button type="button" onClick={() => savePreferences(key)} disabled={Boolean(saving)}
+        className="btn-primary w-full text-base tracking-normal sm:w-auto">
+        {saving === key ? 'Сохраняем…' : 'Сохранить настройки'}
+      </button>
+    </div>
+  )
 
   const changePassword = async (event) => {
     event.preventDefault()
@@ -223,7 +271,7 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="container-page py-8">
+    <div className="container-page py-8 [overflow-wrap:anywhere] [&_.input]:text-lg [&_.label]:text-base [&_.btn]:max-w-full [&_.btn]:tracking-normal [&_.btn]:text-base [&_dl>div]:flex-wrap [&_dl]:text-base [&_.premium-profile-summary_.text-fog]:text-lg">
       {/* Page header with link back to feed */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line2 pb-5">
         <div>
@@ -233,11 +281,11 @@ export default function ProfilePage() {
           <h1 className="mt-1 font-display text-4xl font-bold uppercase tracking-tight text-ink">
             Профиль и настройки
           </h1>
-          <p className="mt-1 font-mono text-xs text-fog">
+          <p className="mt-1 font-mono text-lg text-fog">
             Управление параметрами аккаунта, любимыми тегами и настройками ленты.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link to="/" className="btn-secondary btn-sm">
             <span aria-hidden="true">&lt;&lt;</span> Вернуться на главную
           </Link>
@@ -251,11 +299,6 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      {message && (
-        <div className="mt-4 flex items-center gap-2 border border-acid/50 bg-brand-50 px-4 py-3 font-mono text-xs text-slate-600">
-          <Check className="h-4 w-4 shrink-0 text-acid" /> <span className="font-bold text-acid">OK://</span> {message}
-        </div>
-      )}
       {error && (
         <div className="mt-4 border border-danger/60 bg-rose-50 px-4 py-3 font-mono text-xs text-danger">
           <span className="font-bold">ERR://</span> {error}
@@ -263,7 +306,7 @@ export default function ProfilePage() {
       )}
 
       {/* Main 2-column layout: Left Content, Right User Card */}
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1.65fr_1fr]">
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
         {/* ================= LEFT CONTENT AREA ================= */}
         <div>
           <div className="space-y-6">
@@ -363,14 +406,17 @@ export default function ProfilePage() {
                   <button
                     key={tag.id}
                     type="button"
+                    disabled={saving === 'favorite_tags'}
+                    aria-pressed={selectedTags.has(tag.id)}
                     onClick={() => toggle('favorite_tags', tag.id)}
-                    className={`chip ${selectedTags.has(tag.id) ? 'chip-active' : ''}`}
+                    className={`chip max-w-full py-2 text-base [overflow-wrap:anywhere] ${selectedTags.has(tag.id) ? 'chip-active' : ''}`}
                   >
                     {selectedTags.has(tag.id) && <Check className="h-3 w-3" />}
                     #{tag.name}
                   </button>
                 ))}
               </div>
+              {saveButton('favorite_tags')}
             </SectionCard>
 
             {/* Скрытые источники */}
@@ -383,36 +429,26 @@ export default function ProfilePage() {
                 {catalogs.sources.map((source) => (
                   <label
                     key={source.id}
-                    className={`flex cursor-pointer items-center justify-between border px-4 py-3 transition ${
+                    className={`flex cursor-pointer items-center justify-between gap-3 border px-4 py-3 transition ${
                       muted.has(source.id) ? 'border-danger/60 bg-rose-50' : 'border-line2 hover:border-danger/50'
                     }`}
                   >
-                    <span>
-                      <span className="block font-mono text-xs font-semibold text-slate-600">{source.name}</span>
-                      <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-dim">{source.type}</span>
+                    <span className="min-w-0">
+                      <span className="block font-mono text-lg font-semibold text-ink">{source.name}</span>
+                      <span className="font-mono text-base uppercase tracking-normal text-fog">{source.type}</span>
                     </span>
                     <input
                       type="checkbox"
+                      disabled={saving === 'muted_sources'}
                       checked={muted.has(source.id)}
                       onChange={() => toggle('muted_sources', source.id)}
                     />
                   </label>
                 ))}
               </div>
+              {saveButton('muted_sources')}
             </SectionCard>
 
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={savePreferences}
-                disabled={saving}
-                className="btn-primary min-w-[220px]"
-              >
-                {saving ? 'Сохраняем…' : 'Сохранить настройки'}
-              </button>
-            </div>
-
-            {/* Активные сессии */}
             <SectionCard
               code="sec://sessions"
               title="Активные сессии"
@@ -448,8 +484,8 @@ export default function ProfilePage() {
         </div>
 
         {/* ================= RIGHT USER CARD (Page 2 Wireframe) ================= */}
-        <div>
-          <section className="card p-6 sticky top-20">
+        <ProfileSidebar>
+          <section className="card p-4 sm:p-6">
             <div className="flex items-center justify-between">
               <p className="tech-acid">identity://profile</p>
               <UserIcon className="h-4 w-4 text-dim" />
@@ -457,7 +493,7 @@ export default function ProfilePage() {
 
             {/* Large Avatar Block (Page 2 & 7 Wireframe) */}
             <div className="mt-4 flex flex-col items-center">
-              <div className="relative group h-36 w-36 overflow-hidden border-2 border-line2 bg-[#0A0A0A] shadow-brut">
+              <div className="relative group h-36 w-36 lg:h-28 lg:w-28 overflow-hidden border-2 border-line2 bg-[#0A0A0A] shadow-brut">
                 <div className="dither absolute inset-0 opacity-40 pointer-events-none" />
 
                 {avatar ? (
@@ -580,7 +616,7 @@ export default function ProfilePage() {
             </button>
           </section>
           <SubscriptionSummary />
-        </div>
+        </ProfileSidebar>
       </div>
 
       {/* ================= MODAL: ВЫБРАТЬ ФОТО (Page 7 Wireframe) ================= */}
@@ -607,7 +643,7 @@ export default function ProfilePage() {
             <h3 className="mt-2 font-display text-2xl font-bold uppercase tracking-tight text-ink">
               Выбрать фото
             </h3>
-            <p className="mt-1 font-mono text-xs text-fog">
+            <p className="mt-1 font-mono text-lg text-fog">
               Загрузите изображение с устройства или выберите цифровой аватар.
             </p>
 
