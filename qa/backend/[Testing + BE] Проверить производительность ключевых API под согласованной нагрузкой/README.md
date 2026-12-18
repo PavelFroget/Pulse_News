@@ -15,7 +15,8 @@
 Из корня репозитория в окружении с зависимостями `backend/requirements.txt` (нужен `httpx`) запустите API на чистой SQLite:
 
 ```powershell
-$env:DATABASE_URL = 'sqlite:///C:/temp/pulsenews-load.db'
+Remove-Item .\pulsenews-load-local.db -ErrorAction SilentlyContinue
+$env:DATABASE_URL = 'sqlite:///./pulsenews-load-local.db'
 $env:SECRET_KEY = 'load-test-secret-key-0123456789abcdef0123456789abcdef'
 $env:DEMO_MODE = 'true'
 $env:SEED_ON_START = 'true'
