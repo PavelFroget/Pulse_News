@@ -18,7 +18,7 @@ from backend.db.models import (
 )
 from backend.db.session import DatabaseUnavailable
 from backend.ml_models import dedup
-from backend.ml_models.service import analyze
+from backend.ml_models.service import analyze, find_duplicate_candidate
 from backend.parsers.base import BaseParser
 from backend.parsers.telegram_parser import extract_channel_handle, parse_telegram_detailed, telegram_message_id
 from backend.parsers.web_parser import enrich_draft_if_needed, parse_web_source_detailed
@@ -184,6 +184,62 @@ def _process_draft(
         f"telegram:{external_id}" if telegram and external_id else draft.get("raw_message_ref")
     )
 
+    # ML Near-Duplicate Detection & Auto-Clustering
+    canonical_id: Optional[int] = None
+    cluster_id: Optional[int] = None
+
+    if canonical is None and getattr(settings, "ML_DEDUP_ENABLED", True):
+        pub_date = analysis.get("published_at") or draft.get("published_at") or datetime.utcnow()
+        window_hours = getattr(settings, "ML_DEDUP_WINDOW_HOURS", 48)
+        threshold = getattr(settings, "ML_DEDUP_SIMILARITY_THRESHOLD", 0.60)
+        since_date = pub_date - timedelta(hours=window_hours)
+
+        cand_query = db.query(News).filter(
+            News.content_status == "active",
+            News.published_at >= since_date,
+        )
+        if category and category.id:
+            cand_query = cand_query.filter(
+                (News.category_id == category.id) | (News.category_id.is_(None))
+            )
+        candidate_rows = cand_query.order_by(News.published_at.desc()).limit(100).all()
+
+        if candidate_rows:
+            candidate_dicts = [
+                {
+                    "id": c.id,
+                    "title": c.title,
+                    "content": c.content or "",
+                    "cluster_id": c.cluster_id,
+                    "canonical_news_id": c.canonical_news_id,
+                }
+                for c in candidate_rows
+            ]
+            dup_match = find_duplicate_candidate(
+                title, content, candidate_dicts, threshold=threshold
+            )
+            if dup_match:
+                matched_cand, sim_score, _ = dup_match
+                target_canonical_id = (
+                    matched_cand["canonical_news_id"]
+                    if matched_cand.get("canonical_news_id")
+                    else matched_cand["id"]
+                )
+                canonical_row = db.query(News).filter(News.id == target_canonical_id).first()
+                if canonical_row:
+                    if not canonical_row.cluster_id:
+                        canonical_row.cluster_id = canonical_row.id
+                        db.flush()
+                    canonical_id = canonical_row.id
+                    cluster_id = canonical_row.cluster_id
+                    logger.info(
+                        "ML deduplication: matched '%s' with canonical #%d '%s' (similarity: %.3f)",
+                        title,
+                        canonical_id,
+                        canonical_row.title,
+                        sim_score,
+                    )
+
     news = News(
         source_id=source.id,
         category_id=category.id,
@@ -203,6 +259,8 @@ def _process_draft(
         raw_message_ref=raw_message_ref,
         telegram_metadata=draft.get("telegram_metadata") if source.type == "telegram" else None,
         quality_score=source.source_quality_score,
+        canonical_news_id=canonical_id,
+        cluster_id=cluster_id,
     )
     tags = [_get_or_create_tag(db, tag_name) for tag_name in analysis["tags"][:5]]
     try:
@@ -645,10 +703,11 @@ def test_parse_url(
             try:
                 ensure_public_url(clean_url)
             except UnsafeUrl as error:
-                logs.append(f"ERR: {error}")
+                error_msg = f"URL запрещён: {error}"
+                logs.append(f"ERR: {error_msg}")
                 return {
                     "success": False,
-                    "error": str(error),
+                    "error": error_msg,
                     "url": clean_url,
                     "detected_type": detected_type,
                     "fetched_count": 0,

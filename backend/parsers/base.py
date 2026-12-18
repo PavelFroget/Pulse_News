@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 import httpx
 
 from backend.app.config import settings
+from backend.parsers import url_guard
 
 logger = logging.getLogger("pulsenews.parsers.base")
 
@@ -72,11 +73,10 @@ class BaseParser(abc.ABC):
                 self._wait_for_rate_limit(url)
                 with httpx.Client(
                     timeout=timeout_sec,
-                    follow_redirects=True,
+                    follow_redirects=False,
                     headers=headers,
-                    verify=False,
                 ) as client:
-                    resp = client.get(url)
+                    resp = url_guard.safe_http_get(client, url)
 
                     # Transient server errors (500, 502, 503, 504, 429): retry with backoff
                     if resp.status_code in (429, 500, 502, 503, 504):

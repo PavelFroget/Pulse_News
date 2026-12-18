@@ -11,6 +11,7 @@ from telethon import TelegramClient, errors as telegram_errors, types
 from telethon.sessions import StringSession
 
 from backend.app.config import settings
+from backend.parsers import url_guard
 
 logger = logging.getLogger("pulsenews.telegram_parser")
 
@@ -179,9 +180,9 @@ def _preview_media(message):
 
 
 def _parse_preview(handle: str, limit: int):
-    with httpx.Client(timeout=settings.DEFAULT_PARSE_TIMEOUT) as client:
-        response = client.get(f"https://t.me/s/{handle}")
-    if response.is_redirect:
+    with httpx.Client(timeout=settings.DEFAULT_PARSE_TIMEOUT, follow_redirects=False) as client:
+        response = url_guard.safe_http_get(client, f"https://t.me/s/{handle}")
+    if getattr(response, "is_redirect", False):
         return [], {"error": f"Публичный предпросмотр @{handle} недоступен. Проверьте актуальный адрес канала.",
                     "status_code": response.status_code, "handle": handle}
     if response.status_code != 200:

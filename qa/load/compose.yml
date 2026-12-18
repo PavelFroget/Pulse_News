@@ -25,7 +25,6 @@ services:
       DATABASE_URL: postgresql+psycopg2://pulse:${PULSE_LOAD_DB_PASSWORD}@postgres:5432/pulsenews
       SECRET_KEY: ${PULSE_LOAD_JWT_KEY:?Generate a disposable JWT secret}
       PORT: "8080"
-      DEMO_MODE: "false"
       REQUIRE_POSTGRES: "true"
       SEED_ON_START: "true"
       ENABLE_SCHEDULER: "false"

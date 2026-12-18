@@ -50,7 +50,8 @@ def test_replay_and_conflict(client, admin_headers, route, model, lookup, news_u
         record = db.query(IdempotencyKey).filter_by(key=key).one()
         if route == "auth/register":
             assert db.query(UserSession).filter_by(user_id=first.json()["user"]["id"]).count() == 1
-            for value in (payload["password"], first.json()["access_token"], first.json()["refresh_token"]):
+            assert "refresh_token" not in first.json()
+            for value in (payload["password"], first.json()["access_token"]):
                 assert value not in record.response and value not in record.request_hash
         else:
             assert client.post(endpoint, headers={"Idempotency-Key": key}, json=payload).status_code == 401

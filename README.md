@@ -12,7 +12,7 @@
 
 - Backend: Python 3.11+ (в Docker-образе 3.12), FastAPI, SQLAlchemy 2, Pydantic Settings, SQLite (локально) / PostgreSQL (стенд), JWT, APScheduler, Telethon.
 - Frontend: Node.js 20+ (в Docker-образе 20/22), React 18, Vite 5, React Router, Tailwind CSS.
-- Развёртывание: Docker Compose (опционально), start-скрипты для Windows.
+- Развёртывание: Docker Compose (опционально), Yandex Cloud (стенд), start-скрипты для Windows.
 
 ## Требования к окружению
 
@@ -23,10 +23,20 @@
 
 ## Запуск через Docker
 
-Из корня репозитория, с запущенным Docker и Compose 2.24+:
+Docker Compose требует явно заданный `SECRET_KEY` (минимум 32 байта/символа). Для локального запуска можно сгенерировать его, например:
 
-```sh
+```bat
+set SECRET_KEY=<случайная строка минимум 32 символа>
+start\start.bat
+```
+
+`start\start.bat` сам сгенерирует временный `SECRET_KEY`, если он не задан, соберёт контейнеры и создаст тестовые аккаунты. Либо напрямую из корня репозитория, с запущенным Docker и Compose 2.24+:
+
+```bash
+# Linux/macOS: export SECRET_KEY="$(openssl rand -hex 32)"
+export SECRET_KEY="<случайная строка минимум 32 символа>"
 docker compose up -d --build --wait
+docker compose exec backend python /app/scripts/seed_dev.py
 ```
 
 | Что открыть | Адрес |
@@ -36,7 +46,7 @@ docker compose up -d --build --wait
 | Схема OpenAPI | <http://127.0.0.1:8000/api/openapi.json> |
 | Проверка API и БД | <http://127.0.0.1:8000/api/health> |
 
-При первом запуске бэкенд создаёт таблицы и заполняет справочники и учебные новости. Compose хранит SQLite в томе `pulsenews_news_data`. `docker compose down` останавливает сервисы без удаления данных. На Windows также доступны `start\start.bat` и `start\stop.bat`.
+При первом запуске бэкенд создаёт таблицы и заполняет справочники и учебные новости; тестовые аккаунты автоматически не создаются — их явно создаёт `scripts/seed_dev.py`. Compose хранит SQLite в томе `pulsenews_news_data`. `docker compose down` останавливает сервисы без удаления данных. На Windows также доступны `start\start.bat` и `start\stop.bat`.
 
 ## Запуск без Docker
 
@@ -45,6 +55,7 @@ docker compose up -d --build --wait
 ```sh
 python -m pip install -r backend/requirements.txt
 python -c "from backend.main import initialize; initialize()"
+python scripts/seed_dev.py
 python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -58,8 +69,6 @@ npm ci
 npm run dev -- --host 127.0.0.1 --strictPort
 ```
 
-Vite проксирует `/api` на `127.0.0.1:8000`. Для проверки сборки интерфейса выполните `npm run build` из `frontend/`.
-
 Проверка после запуска (в третьем терминале из корня):
 
 ```sh
@@ -67,7 +76,33 @@ curl http://127.0.0.1:8000/api/health
 curl http://127.0.0.1:5173/api/health
 ```
 
-Ожидается `200` и JSON с `"db":"up"`. После этого откройте <http://127.0.0.1:5173> — интерфейс доступен, Swagger UI — на <http://127.0.0.1:8000/api/docs>. В деморежиме доступны тестовые аккаунты `user@pulsenews.local` / `Demo123!`, `premium@pulsenews.local` / `Demo123!`, `admin@pulsenews.local` / `Admin123!`.
+Ожидается `200` и JSON с `"db":"up"`. После этого откройте <http://127.0.0.1:5173> — интерфейс доступен, Swagger UI — на <http://127.0.0.1:8000/api/docs>. Vite проксирует `/api` на `127.0.0.1:8000`. Для проверки сборки интерфейса выполните `npm run build` из `frontend/`.
+
+## Тестовые аккаунты
+
+Тестовые аккаунты создаются только явным идемпотентным скриптом `scripts/seed_dev.py` (локально или `docker compose exec backend python /app/scripts/seed_dev.py`). `SEED_ON_START=true` наполняет только каталоги, источники и новости; пользователи автоматически не создаются. Повторный запуск скрипта не создаёт дублей и приводит три тестовых аккаунта к паролю из `SEED_*_PASSWORD` (или значению по умолчанию), нужной роли и статусу `active`. В production (`ENV=production`) скрипт отказывается работать.
+
+| Роль | Email | Пароль по умолчанию |
+| :--- | :--- | :--- |
+| Администратор | `admin@pulsenews.local` | `PnAdmin!6Hs2yL9c` |
+| Пользователь | `user@pulsenews.local` | `PnUser!7Kx9mQ2v` |
+| Премиум | `premium@pulsenews.local` | `PnPremium!4Rt8wZ3n` |
+
+Подробнее: [TEST_ACCOUNTS.md](TEST_ACCOUNTS.md) (назначение ролей, переопределение паролей через `SEED_*_PASSWORD`, production-предупреждение).
+
+---
+
+## Аутентификация и безопасность
+
+- **Access token** (JWT) хранится только в памяти фронтенда и передаётся в заголовке `Authorization: Bearer <token>`. В `localStorage`/`sessionStorage` токены не сохраняются.
+- **Refresh token** хранится в `HttpOnly` cookie `refresh_token` (`SameSite=Lax`, `Path=/api/auth`; флаг `Secure` включается при `ENV=production` или `COOKIE_SECURE=true`). В теле ответа `/api/auth/login`, `/api/auth/register` и `/api/auth/refresh` refresh-токен не возвращается.
+- **CSRF**: double-submit cookie `csrf_token` (`Path=/`, доступна JS) + заголовок `X-CSRF-Token`, обязательный для `POST /api/auth/refresh` и `POST /api/auth/logout` (при несовпадении — `403`).
+- **Ротация и отзыв**: каждый `/api/auth/refresh` ротирует refresh-токен и csrf-cookie; повторное использование старого refresh-токена отклоняется и отзывает сессию. `POST /api/auth/logout` отзывает текущую сессию (`?all_devices=true` — все) и очищает cookie.
+- **Восстановление сессии**: после перезагрузки страницы фронтенд вызывает `/api/auth/refresh` (cookie + CSRF), затем `/api/auth/me`.
+- **`/api/ml/*`**: все эндпоинты требуют JWT и ограничены per-user rate limit (по умолчанию 60 запросов/мин; `ML_RATE_LIMIT_ENABLED`, `ML_RATE_LIMIT_PER_MINUTE`, `ML_RATE_LIMIT_WINDOW_SECONDS`). При превышении возвращается `429` с `Retry-After`, успешные ответы содержат `X-RateLimit-Limit` и `X-RateLimit-Remaining`. В Swagger/OpenAPI эндпоинты помечены как защищённые.
+- **Сброс пароля**: `/api/auth/password-reset/request` возвращает только общее сообщение и не раскрывает reset-токен в ответе.
+
+Переменные окружения описаны в `backend/.env.example`.
 
 ## Настройки `.env`
 
@@ -75,11 +110,11 @@ curl http://127.0.0.1:5173/api/health
 
 | Настройка | Что делает |
 | --- | --- |
-| `DEMO_MODE`, `SEED_ON_START` | Локально включены: учебные данные и публичные [демо-аккаунты](backend/db/seed.py). На стенде `DEMO_MODE=false`: демо-учётки не создаются. |
-| `SECRET_KEY` | С пустым значением демопроцесс генерирует временный ключ, поэтому перезапуск сбрасывает сессии. Вне деморежима нужен отдельный случайный ключ от 32 байт. |
+| `ENV`, `SEED_ON_START` | `ENV=production` включает production-проверки (в том числе Secure-cookie). `SEED_ON_START=true` наполняет справочники, источники и учебные новости; тестовые аккаунты создаются только `scripts/seed_dev.py`. |
+| `SECRET_KEY` | В development с пустым значением генерируется временный ключ, поэтому перезапуск сбрасывает сессии. В production и при `REQUIRE_POSTGRES=true` нужен отдельный приватный ключ не короче 32 байт. |
 | `DATABASE_URL`, `DB_PATH`, `REQUIRE_POSTGRES` | DSN, путь локальной SQLite и запрет на подмену PostgreSQL локальным файлом. На стенде DSN и JWT-ключ поступают из Lockbox. |
 | `ENABLE_SCHEDULER`, `ENABLE_TELEGRAM_PARSING` | По умолчанию выключены; стенд работает с подготовленными данными, без фонового парсинга. Настройка источников и опционального доступа через API описана в [инструкции по Telegram](backend/docs/telegram/README.md). |
-| `CORS_ORIGINS` | Origin через запятую; пусто — без межсайтового доступа. `*` предназначен для локального запуска. |
+| `CORS_ORIGINS` | Origin через запятую; пусто — без межсайтового доступа (безопасное значение по умолчанию). `*` предназначен только для локальной разработки. |
 | `API_RATE_LIMIT_ENABLED`, `FEED_CACHE_TTL_SECONDS` | Лимит запросов с авторизацией: 60 в скользящую минуту на аккаунт, общий для всех сессий (429 и `Retry-After` при превышении); TTL кэша стандартной анонимной ленты. |
 | `PAYMENT_MODE`, `PAYMENT_WEBHOOK_SECRET` | `test` включает локальную имитацию платежей без списаний, `disabled` отключает её. Секрет задайте только для проверки подписанных тестовых уведомлений. |
 | `USE_PULSE_HEADER` | Включён в образе стенда: клиент передаёт токен в `X-PulseNews-Authorization`, поскольку `Authorization` зарезервирован Yandex Cloud. Локально используется `Authorization`. |
@@ -96,7 +131,7 @@ curl http://127.0.0.1:5173/api/health
 
 ## Безопасность
 
-Настройки по умолчанию безопасны: CORS закрыт, демо-режим запрещён при `REQUIRE_POSTGRES=true`, управление парсерами доступно только администратору, а исходящие URL парсера проверяются на SSRF. Подробности и история исправлений — в [отчёте по безопасности](info/security-audit-30.md).
+Настройки по умолчанию безопасны: CORS закрыт, в production и при `REQUIRE_POSTGRES=true` обязателен приватный `SECRET_KEY` и PostgreSQL DSN, управление парсерами доступно только администратору, а исходящие URL парсера проверяются на SSRF. Подробности и история исправлений — в [отчёте по безопасности](info/security-audit-30.md).
 
 ## Основные API
 
@@ -110,12 +145,12 @@ curl http://127.0.0.1:5173/api/health
 
 ## Тесты
 
-Из корня в активированном Python-окружении:
+Backend (топичные тесты и регрессии) из корня в активированном Python-окружении:
 
 ```sh
 python -m pip install -r qa/backend/requirements-qa.txt -r qa/backend/requirements-lint.txt
 python -m ruff check backend deploy/yandex-cloud qa/load
-python -m pytest -c qa/backend/pytest.ini qa/backend/test_*.py
+python -m pytest qa/backend/test_*.py -v -o addopts=
 python -m unittest discover -s deploy/yandex-cloud
 ```
 
@@ -126,8 +161,24 @@ $tests = @(Get-ChildItem qa/backend/test_*.py | Select-Object -ExpandProperty Fu
 python -m pytest -c qa/backend/pytest.ini @tests
 ```
 
-Ошибки API содержат поле `detail`. Для 422 это список ошибок с полями `loc`, `type` и `msg`. При блокировке повторных попыток входа сервер возвращает 429 и заголовок `Retry-After` в секундах.
+Frontend (unit-проверка cookie/memory auth и идемпотентности) и сборка:
 
+```bash
+cd frontend
+npm ci
+npm test
+npm run build
+```
+
+E2E (Playwright; требует установленных `frontend` и `qa/e2e` зависимостей и браузера):
+
+```bash
+cd qa/e2e
+npm ci
+npx playwright test
+```
+
+Для E2E с `admin.config.js` backend запускается на временной SQLite после `python scripts/seed_dev.py`. Ошибки API содержат поле `detail`. Для 422 это список ошибок с полями `loc`, `type` и `msg`. При блокировке повторных попыток входа сервер возвращает 429 и заголовок `Retry-After` в секундах.
 
 ## Рекламные места (#14)
 

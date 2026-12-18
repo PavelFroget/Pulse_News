@@ -91,6 +91,7 @@ class PersonalResourceRequest(BaseModel):
 
 
 class PasswordChangeRequest(PersonalResourceRequest):
+
     current_password: str
     new_password: str = Field(min_length=8, max_length=128)
 
@@ -134,7 +135,6 @@ class UserOut(ORMModel):
 
 class TokenPair(BaseModel):
     access_token: str
-    refresh_token: str
     token_type: str = "bearer"
 
 
@@ -401,9 +401,9 @@ class BookmarkOut(ORMModel):
 
 # ---------------- ML ----------------
 class MLAnalyzeRequest(BaseModel):
-    title: str
-    content: Optional[str] = None
-    raw_date: Optional[str] = None
+    title: str = Field(..., min_length=1, max_length=1000)
+    content: Optional[str] = Field(None, max_length=20000)
+    raw_date: Optional[str] = Field(None, max_length=100)
 
 
 class MLAnalyzeResponse(BaseModel):
@@ -415,8 +415,39 @@ class MLAnalyzeResponse(BaseModel):
     is_explicit: bool
     estimated_read_time_min: int
     published_at: datetime
+    simhash: Optional[str] = None
     status: str = "ok"
     is_fallback: bool = False
+
+
+class MLDeduplicateRequest(BaseModel):
+    title1: str = Field(..., min_length=1, max_length=1000)
+    content1: Optional[str] = Field("", max_length=20000)
+    title2: str = Field(..., min_length=1, max_length=1000)
+    content2: Optional[str] = Field("", max_length=20000)
+    threshold: Optional[float] = Field(0.60, ge=0.0, le=1.0)
+
+
+class MLDeduplicateResponse(BaseModel):
+    is_duplicate: bool
+    similarity_score: float
+    threshold: float
+    title_similarity: float
+    content_similarity: float
+    simhash_similarity: float
+    simhash1: str
+    simhash2: str
+    hamming_distance: int
+    status: str = "ok"
+
+
+class MLSimHashRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=20000)
+
+
+class MLSimHashResponse(BaseModel):
+    simhash: str
+    simhash_int: int
 
 
 # ---------------- Preferences ----------------

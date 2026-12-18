@@ -94,7 +94,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n    \"current_password\": \"Demo123!\",\n    \"new_password\": \"NewSecretPass789!\"\n}"
+                            "raw": "{\n    \"current_password\": \"PnUser!7Kx9mQ2v\",\n    \"new_password\": \"NewSecretPass789!\"\n}"
                         }
                     },
                     "event": [

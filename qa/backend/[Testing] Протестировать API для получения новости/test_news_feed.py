@@ -75,10 +75,11 @@ def test_ai_summary_for_user(client, user_headers):
     assert data["quota_left"] is not None
 
 
-def test_ml_analyze(client):
+def test_ml_analyze(client, user_headers):
     response = client.post(
         "/api/ml/analyze",
         json={"title": "Нейросеть установила рекорд в обработке данных", "content": "Искусственный интеллект ..."},
+        headers=user_headers,
     )
     assert response.status_code == 200
     data = response.json()

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from backend.app import alerts
 from backend.app.config import settings
+from backend.app.security import create_access_token
 from backend.db import database
 from backend.db.database import Base
 from backend.db.models import News, Source, Tag
@@ -107,7 +108,7 @@ def test_database_outage_returns_503_alerts_and_recovers(tmp_path, monkeypatch, 
     assert "Traceback" not in caplog.text
 
 
-def test_ml_outage_degrades_other_features_still_work_and_recovers(client, monkeypatch, caplog):
+def test_ml_outage_degrades_other_features_still_work_and_recovers(client, user_headers, monkeypatch, caplog):
     breaker = ml_service.ml_circuit_breaker
     original_analyze = ml_service._raw_analyze
     original_summary = ml_service._raw_generate_summary
@@ -128,13 +129,13 @@ def test_ml_outage_degrades_other_features_still_work_and_recovers(client, monke
     }
     try:
         for _ in range(breaker.failure_threshold):
-            response = client.post("/api/ml/analyze", json=payload)
+            response = client.post("/api/ml/analyze", json=payload, headers=user_headers)
             assert response.status_code == 200, response.text
             body = response.json()
             assert body["status"] == "fallback" and body["is_fallback"] is True
             assert body["category"] and body["tags"]
 
-        status = client.get("/api/ml/status").json()
+        status = client.get("/api/ml/status", headers=user_headers).json()
         assert status["state"] == "OPEN" and status["healthy"] is False
         lines = _alert_lines(caplog)
         assert any("ml.degraded" in line and "circuit_open" in line for line in lines)
@@ -142,7 +143,7 @@ def test_ml_outage_degrades_other_features_still_work_and_recovers(client, monke
         # Other features do not depend on ML and continue serving requests.
         assert client.get("/api/news").status_code == 200
         assert client.get("/api/health").json()["ml_status"] == "OPEN"
-        summary = client.post("/api/ml/summary", json=payload)
+        summary = client.post("/api/ml/summary", json=payload, headers=user_headers)
         assert summary.status_code == 200
         assert summary.json()["status"] == "fallback"
 
@@ -151,10 +152,10 @@ def test_ml_outage_degrades_other_features_still_work_and_recovers(client, monke
         time.sleep(0.08)
         monkeypatch.setattr(ml_service, "_raw_analyze", original_analyze)
         monkeypatch.setattr(ml_service, "_raw_generate_summary", original_summary)
-        recovered = client.post("/api/ml/analyze", json=payload)
+        recovered = client.post("/api/ml/analyze", json=payload, headers=user_headers)
         assert recovered.status_code == 200
         assert recovered.json().get("status") != "fallback"
-        status = client.get("/api/ml/status").json()
+        status = client.get("/api/ml/status", headers=user_headers).json()
         assert status["state"] == "CLOSED" and status["healthy"] is True
         assert any("ml.recovered" in line for line in _alert_lines(caplog))
     finally:
@@ -188,7 +189,8 @@ def test_ml_works_when_database_is_unavailable(tmp_path, monkeypatch, caplog):
                 time.sleep(0.05)
             assert client.get("/api/news").status_code == 503
 
-            ml_response = client.post("/api/ml/analyze", json={
+            headers = {"Authorization": f"Bearer {create_access_token({'sub': '1', 'sid': 1, 'role': 'user'})}"}
+            ml_response = client.post("/api/ml/analyze", headers=headers, json={
                 "title": "Нейросеть и стартап в Москве",
                 "content": "Искусственный интеллект и новые технологии.",
             })

@@ -54,16 +54,21 @@ def test_net_guard_allows_a_public_host(monkeypatch):
     assert ensure_public_url("https://example.com/feed") == "https://example.com/feed"
 
 
-def test_cors_is_closed_by_default():
+def test_cors_is_closed_by_default(monkeypatch):
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
     assert Settings(_env_file=None).cors_origins == []
 
 
-def test_demo_mode_is_refused_on_postgres():
-    with pytest.raises(RuntimeError, match="Disable DEMO_MODE"):
+def test_postgres_requires_private_secret():
+    with pytest.raises(RuntimeError, match="private SECRET_KEY"):
         Settings(
-            DEMO_MODE=True,
             REQUIRE_POSTGRES=True,
             DATABASE_URL="postgresql://pulse:secret@db/pulse",
-            SECRET_KEY="x" * 48,
+            SECRET_KEY="short",
             _env_file=None,
         )
+
+
+def test_production_requires_private_secret():
+    with pytest.raises(RuntimeError, match="private SECRET_KEY"):
+        Settings(ENV="production", SECRET_KEY="", _env_file=None)

@@ -11,7 +11,21 @@ services:
         required: false
     environment:
       DATABASE_URL: sqlite:////data/news.db
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      ENV: ${ENV:-development}
       PORT: "8000"
+      SEED_ON_START: "true"
+      ENABLE_SCHEDULER: "true"
+      ENABLE_TELEGRAM_PARSING: ${ENABLE_TELEGRAM_PARSING:-false}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      TRUSTED_PROXIES: "${TRUSTED_PROXIES:-127.0.0.1,::1}"
+      ACCESS_TOKEN_EXPIRE_MINUTES: "15"
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      AUTH_RATE_LIMIT_ENABLED: ${AUTH_RATE_LIMIT_ENABLED:-true}
+      ML_RATE_LIMIT_ENABLED: ${ML_RATE_LIMIT_ENABLED:-true}
+      ML_RATE_LIMIT_PER_MINUTE: ${ML_RATE_LIMIT_PER_MINUTE:-60}
+      PAYMENT_MODE: ${PAYMENT_MODE:-test}
     volumes:
       - news_data:/data
     ports:

@@ -305,7 +305,7 @@ def _fetch(url: str, timeout: Optional[int] = None) -> Optional[httpx.Response]:
             for _ in range(6):
                 ensure_public_url(target)
                 response = client.get(target)
-                if response.is_redirect:
+                if getattr(response, "is_redirect", False):
                     location = response.headers.get("location")
                     if not location:
                         logger.warning("Redirect without a target for URL: %s", target)

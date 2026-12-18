@@ -42,7 +42,25 @@ def update_source(source_id: DatabaseId, payload: SourceUpdate, db: Session = De
     source = db.query(Source).filter(Source.id == source_id).first()
     if not source:
         raise HTTPException(status_code=404, detail="Источник не найден")
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    data = payload.model_dump(exclude_unset=True)
+    new_url = data["url"] if data.get("url") is not None else source.url
+    if "url" in data and data["url"] is not None:
+        duplicate = (
+            db.query(Source)
+            .filter(Source.id != source.id, Source.url == new_url)
+            .first()
+        )
+        if duplicate:
+            raise HTTPException(status_code=400, detail="Источник с таким URL уже зарегистрирован")
+    new_consent = (
+        data["legal_consent_flag"]
+        if data.get("legal_consent_flag") is not None
+        else source.legal_consent_flag
+    )
+    new_status = data["status"] if data.get("status") is not None else source.status
+    if new_status == "active" and not new_consent:
+        raise HTTPException(status_code=400, detail="Источник нельзя активировать без юридического согласия")
+    for key, value in data.items():
         setattr(source, key, value)
     db.commit()
     db.refresh(source)

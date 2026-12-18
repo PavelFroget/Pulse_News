@@ -1,4 +1,4 @@
-import { api, ApiError, getAccessToken, getStoredUser } from '../lib/api'
+import { api, ApiError, getAccessToken } from '../lib/api'
 
 const PENDING_CHECKOUT_KEY = 'pn_premium_checkout'
 const REQUEST_TIMEOUT = 12_000
@@ -131,7 +131,7 @@ async function request(path, options = {}) {
     return await api(path, { ...options, signal: controller.signal })
   } catch (error) {
     if (controller.signal.aborted) {
-      throw new ApiError('Сервис подписок не ответил вовремя. Повторите загрузку статуса.', 504)
+      throw new ApiError('Сервис подписок не ответил вовремя. Повторите попытку.', 504)
     }
     throw error
   } finally {
@@ -139,50 +139,148 @@ async function request(path, options = {}) {
   }
 }
 
-function normalizeSubscription(remote, user) {
-  return {
-    ...remote, user_id: user.id, source: 'api', plan_id: remote.plan.id,
-    plan_name: remote.plan.name, features: remote.plan.features,
-    price: remote.plan.price / 100, period: remote.plan.period,
+function withExpiration(subscription) {
+  if (
+    ['active', 'canceled', 'cancelled'].includes(subscription.status) &&
+    subscription.expires_at &&
+    Date.parse(subscription.expires_at) <= Date.now()
+  ) {
+    return { ...subscription, status: 'expired' }
   }
+  return subscription
+}
+
+function normalizeRemoteSubscription(remote, { user = null, quotedPlan = null, period = null } = {}) {
+  if (!remote || typeof remote !== 'object') {
+    throw new ApiError('Сервис вернул некорректные данные подписки. Повторите загрузку.', 502)
+  }
+  const rawStatus = remote.status === 'cancelled' ? 'canceled' : remote.status
+  if (!['active', 'expired', 'canceled', 'pending', 'inactive'].includes(rawStatus)) {
+    throw new ApiError('Сервис вернул некорректный статус подписки. Повторите загрузку.', 502)
+  }
+  if (user?.id != null && remote.user_id != null && String(remote.user_id) !== String(user.id)) {
+    throw new ApiError('Подписка не соответствует текущему аккаунту. Повторите загрузку.', 502)
+  }
+
+  const remotePlan = remote.plan && typeof remote.plan === 'object' ? remote.plan : null
+  const planId = remote.plan_id || remote.planId || remotePlan?.id || quotedPlan?.id
+  const plan = quotedPlan?.id === planId ? quotedPlan : getPlan(planId)
+  const billingPeriod = remotePlan?.period === 'year' || remotePlan?.period === 'month'
+    ? remotePlan.period
+    : remote.period === 'year' || remote.period === 'month'
+      ? remote.period
+      : period === 'year' || period === 'month'
+        ? period
+        : getBillingPeriod(plan)
+
+  let price = remote.price ?? remote.amount ?? plan.price?.[billingPeriod] ?? null
+  if (remotePlan && remotePlan.price != null) {
+    price = Number(remotePlan.price) / 100
+  } else if (price != null) {
+    price = Number(price)
+  }
+
+  const features = Array.isArray(remotePlan?.features)
+    ? remotePlan.features
+    : Array.isArray(remote.features)
+      ? remote.features
+      : plan.features
+
+  return withExpiration({
+    ...remote,
+    id: remote.subscription_id || remote.id || null,
+    subscription_id: remote.subscription_id || remote.id || null,
+    user_id: user?.id ?? remote.user_id,
+    plan_id: planId,
+    plan_name: remotePlan?.name || remote.plan_name || remote.planName || plan.name,
+    plan_code: remotePlan?.code || remote.plan_code || plan.code,
+    period: billingPeriod,
+    price,
+    currency: remotePlan?.currency || remote.currency || 'RUB',
+    status: rawStatus,
+    started_at: remote.started_at || null,
+    expires_at: remote.expires_at || null,
+    auto_renew: remote.auto_renew === true,
+    features,
+    source: 'api',
+  })
 }
 
 export async function fetchPlans() {
-  const catalog = await request('/subscriptions/plans')
+  const response = await request('/subscriptions/plans')
+  const catalog = Array.isArray(response) ? response : response?.plans
+  if (!Array.isArray(catalog)) {
+    throw new ApiError('Сервис вернул неполный каталог тарифов.', 502)
+  }
   return LOCAL_PLANS.map((plan) => {
     if (plan.id === 'free') return plan
-    const item = catalog.find((row) => row.id === plan.id)
-    if (!item || item.currency !== 'RUB' || item.price <= 0 || item.period !== plan.billing_period) {
+    const item = catalog.find((row) => row && [row.id, row.code, row.plan_id].some(
+      (value) => String(value).toLowerCase() === plan.id,
+    ))
+    if (!item || item.currency !== 'RUB' || !(Number(item.price) > 0) || item.period !== plan.billing_period) {
       throw new ApiError('Не удалось загрузить цену тарифа.', 502)
     }
-    const amount = item.price / 100
+    const amount = Number(item.price) / 100
     const month = item.period === 'year' ? amount / 12 : amount
-    return { ...plan, name: item.name, features: item.features, price: { month, year: month * 12 } }
+    return {
+      ...plan,
+      name: item.name || plan.name,
+      features: Array.isArray(item.features) ? item.features : plan.features,
+      price: { month, year: month * 12 },
+    }
   })
 }
 
-export async function createSubscription({ planId, paymentMethodToken, idempotencyKey }) {
-  const user = getStoredUser()
-  if (!user || !getAccessToken()) throw new ApiError('Требуется вход в аккаунт.', 401)
-  const response = await request('/subscriptions', {
+export async function createSubscription({
+  planId,
+  period,
+  plan: quotedPlan,
+  user,
+  paymentMethodToken,
+  idempotencyKey,
+} = {}) {
+  if (user?.id == null || !getAccessToken()) {
+    throw new ApiError('Чтобы оформить подписку, войдите в аккаунт.', 401)
+  }
+  const knownPlan = LOCAL_PLANS.find((item) => item.id === planId)
+  if (!knownPlan || knownPlan.id === 'free') {
+    throw new ApiError('Выберите месячный или годовой тариф.', 400)
+  }
+  const plan = quotedPlan?.id === planId ? quotedPlan : knownPlan
+  const billingPeriod = getBillingPeriod(plan)
+  if (period && period !== billingPeriod) {
+    throw new ApiError('Период оплаты не соответствует тарифу.', 400)
+  }
+
+  const options = {
     method: 'POST',
-    headers: { 'Idempotency-Key': idempotencyKey },
-    body: { plan_id: planId, payment_method_token: paymentMethodToken },
-  })
-  if (response.status === 'pending') {
+    body: {
+      plan_id: plan.id,
+      payment_method_token: paymentMethodToken || 'pm_demo',
+    },
+  }
+  if (idempotencyKey) options.headers = { 'Idempotency-Key': idempotencyKey }
+  else options.idempotency = true
+
+  const response = await request('/subscriptions', options)
+  if (response?.status === 'pending') {
     throw new ApiError('Платёж ожидает подтверждения. Проверьте статус перед повторной оплатой.', 202, response)
   }
-  return normalizeSubscription(response, user)
+  const payload = response && 'subscription' in response ? response.subscription : response
+  return normalizeRemoteSubscription(payload, { user, quotedPlan: plan, period: billingPeriod })
 }
 
-export async function fetchMySubscription(user = getStoredUser()) {
-  if (!user || !getAccessToken()) return null
-  const subscription = await request('/subscriptions/me?allow_missing=true')
-  return subscription === null ? null : normalizeSubscription(subscription, user)
+export async function fetchMySubscription(user = null) {
+  if (user?.id == null || !getAccessToken()) return null
+  const response = await request('/subscriptions/me?allow_missing=true')
+  const payload = response && 'subscription' in response ? response.subscription : response
+  if (payload == null) return null
+  return normalizeRemoteSubscription(payload, { user })
 }
 
-export async function cancelSubscription() {
-  return normalizeSubscription(await request('/subscriptions/me', { method: 'DELETE' }), getStoredUser())
+export async function cancelSubscription(user = null) {
+  const response = await request('/subscriptions/me', { method: 'DELETE' })
+  return normalizeRemoteSubscription(response, { user })
 }
 
 export function rememberCheckout({ planId, period }) {

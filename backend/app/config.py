@@ -1,6 +1,8 @@
+import logging
 import secrets
 from hashlib import sha256
 from pathlib import Path
+from typing import Optional
 
 from pydantic import Field, SecretStr
 from pydantic_settings import SettingsConfigDict
@@ -18,6 +20,8 @@ KNOWN_INSECURE_KEY_HASHES = {
     "b3cf5152a10b7a596ff461bfb6e04203341d08239fc80a56ce135f187ef29e6e",
 }
 
+logger = logging.getLogger("pulsenews.config")
+
 
 class Settings(DatabaseSettings, DedupSettings):
     PAYMENT_MODE: str = Field(default="test", pattern="^(test|disabled)$")
@@ -30,6 +34,7 @@ class Settings(DatabaseSettings, DedupSettings):
     # --- Database ---
     DB_PATH: Path = BASE_DIR / "news_aggregator.db"
     DATABASE_URL: str = Field(default="", repr=False)
+    ASYNC_DATABASE_URL: str = Field(default="", repr=False)
     REQUIRE_POSTGRES: bool = False
 
     # --- JWT ---
@@ -40,6 +45,7 @@ class Settings(DatabaseSettings, DedupSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=30, gt=0, le=30)
 
     # --- App behaviour ---
+    ENV: str = "development"
     SEED_ON_START: bool = True
     ENABLE_SCHEDULER: bool = False
     SCHEDULER_INTERVAL_MINUTES: int = 30
@@ -48,10 +54,14 @@ class Settings(DatabaseSettings, DedupSettings):
     TELEGRAM_API_HASH: SecretStr | None = None
     TELEGRAM_SESSION: SecretStr | None = None
     TELEGRAM_FETCH_LIMIT: int = Field(default=35, ge=1, le=200)
-    DEMO_MODE: bool = True
     CORS_ORIGINS: str = ""
+    FRONTEND_URL: str = "http://localhost:5173"
+    TRUSTED_PROXIES: str = "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
 
     AD_REDIRECT_TARGETS: dict[BillboardId, AdTarget] = Field(default_factory=dict)
+
+    # --- Auth cookies & CSRF ---
+    COOKIE_SECURE: Optional[bool] = None
 
     # --- Security & Rate Limiting (Brute-force protection) ---
     AUTH_RATE_LIMIT_ENABLED: bool = True
@@ -60,6 +70,14 @@ class Settings(DatabaseSettings, DedupSettings):
     AUTH_ATTEMPT_WINDOW_SECONDS: int = 300
     API_RATE_LIMIT_ENABLED: bool = True
     FEED_CACHE_TTL_SECONDS: int = Field(default=0, ge=0, le=60)
+    ML_RATE_LIMIT_ENABLED: bool = True
+    ML_RATE_LIMIT_PER_MINUTE: int = 60
+    ML_RATE_LIMIT_WINDOW_SECONDS: int = 60
+
+    # --- ML Deduplication & Clustering ---
+    ML_DEDUP_ENABLED: bool = True
+    ML_DEDUP_SIMILARITY_THRESHOLD: float = 0.60
+    ML_DEDUP_WINDOW_HOURS: int = 48
 
     # --- Crawler ---
     DEFAULT_PARSE_TIMEOUT: int = 10
@@ -68,25 +86,48 @@ class Settings(DatabaseSettings, DedupSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True)
 
     def model_post_init(self, __context) -> None:
-        if self.DEMO_MODE and not self.SECRET_KEY:
-            self.SECRET_KEY = secrets.token_urlsafe(48)
-        key = self.SECRET_KEY.encode()
-        if not self.DEMO_MODE and (len(key) < 32 or sha256(key).hexdigest() in KNOWN_INSECURE_KEY_HASHES):
-            raise RuntimeError("Set a private SECRET_KEY of at least 32 bytes for production")
-        if self.REQUIRE_POSTGRES and not self.DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://")):
-            raise RuntimeError("Set a PostgreSQL DATABASE_URL when REQUIRE_POSTGRES is enabled")
-        if self.DEMO_MODE and self.REQUIRE_POSTGRES:
-            # Demo seeding creates accounts with public passwords; never do that on a server database.
-            raise RuntimeError("Disable DEMO_MODE for a PostgreSQL deployment")
         if not self.DATABASE_URL:
             self.DATABASE_URL = f"sqlite:///{self.DB_PATH}"
+        self.ASYNC_DATABASE_URL = self.DATABASE_URL.replace("sqlite:///", "sqlite+aiosqlite:///", 1)
+
+        requires_strong_secret = self.is_production or self.REQUIRE_POSTGRES
+        if not self.SECRET_KEY.strip():
+            if requires_strong_secret:
+                raise RuntimeError("Set a private SECRET_KEY of at least 32 bytes for production")
+            self.SECRET_KEY = secrets.token_urlsafe(48)
+            logger.warning(
+                "SECRET_KEY is not configured; generated an ephemeral key. "
+                "Set SECRET_KEY in production to keep sessions valid across restarts."
+            )
+        if requires_strong_secret:
+            key = self.SECRET_KEY.encode()
+            if len(key) < 32 or sha256(key).hexdigest() in KNOWN_INSECURE_KEY_HASHES:
+                raise RuntimeError("Set a private SECRET_KEY of at least 32 bytes for production")
+        if self.REQUIRE_POSTGRES and not self.DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://")):
+            raise RuntimeError("Set a PostgreSQL DATABASE_URL when REQUIRE_POSTGRES is enabled")
 
     @property
     def cors_origins(self) -> list[str]:
-        raw = self.CORS_ORIGINS.strip()
+        raw = (self.CORS_ORIGINS or "").strip()
+        if not raw:
+            return []
         if raw == "*":
             return ["*"]
         return [item.strip() for item in raw.split(",") if item.strip()]
+
+    @property
+    def cors_allow_credentials(self) -> bool:
+        return "*" not in self.cors_origins
+
+    @property
+    def is_production(self) -> bool:
+        return (self.ENV or "").strip().lower() in {"prod", "production"}
+
+    @property
+    def cookie_secure(self) -> bool:
+        if self.COOKIE_SECURE is not None:
+            return bool(self.COOKIE_SECURE)
+        return self.is_production
 
 
 settings = Settings()

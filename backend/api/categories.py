@@ -27,7 +27,7 @@ def get_category(category_id: DatabaseId, db: Session = Depends(get_db)):
 @router.post("", response_model=CategoryOut, status_code=status.HTTP_201_CREATED)
 def create_category(payload: CategoryCreate, db: Session = Depends(get_db), _=Depends(require_admin)):
     if db.query(Category).filter((Category.name == payload.name) | (Category.slug == payload.slug.lower())).first():
-        raise HTTPException(status_code=400, detail="Категория с таким названием или slug уже существует")
+        raise HTTPException(status_code=409, detail="Категория с таким названием или slug уже существует")
     category = Category(name=payload.name, slug=payload.slug.lower())
     db.add(category)
     db.commit()
@@ -43,6 +43,18 @@ def update_category(category_id: DatabaseId, payload: CategoryUpdate, db: Sessio
     data = payload.model_dump(exclude_unset=True)
     if "slug" in data and data["slug"]:
         data["slug"] = data["slug"].lower()
+    new_name = data["name"] if data.get("name") is not None else category.name
+    new_slug = data["slug"] if data.get("slug") is not None else category.slug
+    duplicate = (
+        db.query(Category)
+        .filter(
+            Category.id != category.id,
+            (Category.name == new_name) | (Category.slug == new_slug),
+        )
+        .first()
+    )
+    if duplicate:
+        raise HTTPException(status_code=409, detail="Категория с таким названием или slug уже существует")
     for key, value in data.items():
         setattr(category, key, value)
     db.commit()

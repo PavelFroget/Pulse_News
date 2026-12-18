@@ -201,7 +201,6 @@ def revision_spec(container_id):
         "scalingPolicy": {"zoneInstancesLimit": "2"},
         "logOptions": {"folderId": resource_id("YC_FOLDER_ID")},
         "imageSpec": {"environment": {
-            "DEMO_MODE": "false",
             "REQUIRE_POSTGRES": "true",
             "SEED_ON_START": "true",
             "ENABLE_SCHEDULER": "false",

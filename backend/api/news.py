@@ -1,17 +1,26 @@
 import json
 import urllib.parse
+from collections import Counter
 from datetime import date, datetime, timedelta
 from time import monotonic
 from typing import Annotated, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.routing import APIRoute
-from sqlalchemy import desc, or_
+from sqlalchemy import desc, func, or_, update
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
 from backend.app.idempotency import RequestKey, idempotent
-from backend.app.schemas import AiSummaryResponse, DatabaseId, NewsCreate, NewsFeedQuery, NewsFeedResponse, NewsOut, ShareInfo
+from backend.app.schemas import (
+    AiSummaryResponse,
+    DatabaseId,
+    NewsCreate,
+    NewsFeedQuery,
+    NewsFeedResponse,
+    NewsOut,
+    ShareInfo,
+)
 from backend.app.security import (
     get_current_user,
     get_current_user_optional,
@@ -20,14 +29,62 @@ from backend.app.security import (
     require_admin,
 )
 from backend.db.database import get_db
-from backend.db.models import Bookmark, Category, News, Region, Source, Tag, User, ViewHistory
+from backend.db.models import Bookmark, Category, News, Region, Source, Tag, User, UserPreference, ViewHistory
 from backend.ml_models import dedup
 from backend.ml_models.service import generate_summary
 
 router = APIRouter(prefix="/news", tags=["Новости и лента"])
 
-FRONTEND_URL = "http://localhost:5173"
 DEFAULT_FEED = NewsFeedQuery()
+
+
+def _allowed_share_origins() -> set[str]:
+    origins: set[str] = set()
+    for raw in [settings.FRONTEND_URL, *settings.cors_origins]:
+        if not raw or raw == "*":
+            continue
+        try:
+            parsed = urllib.parse.urlsplit(raw.strip())
+        except ValueError:
+            continue
+        if (
+            parsed.scheme.lower() in {"http", "https"}
+            and parsed.netloc
+            and parsed.path in {"", "/"}
+            and parsed.username is None
+            and parsed.password is None
+            and "@" not in parsed.netloc
+            and not parsed.query
+            and not parsed.fragment
+        ):
+            origins.add(f"{parsed.scheme.lower()}://{parsed.netloc.lower()}")
+    return origins
+
+
+def _resolve_share_root(base_url: Optional[str]) -> str:
+    raw = (base_url if base_url is not None else settings.FRONTEND_URL) or ""
+    raw = raw.strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Недопустимый base_url")
+    try:
+        parsed = urllib.parse.urlsplit(raw)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Недопустимый base_url")
+    if (
+        parsed.scheme.lower() not in {"http", "https"}
+        or not parsed.netloc
+        or parsed.username is not None
+        or parsed.password is not None
+        or "@" in parsed.netloc
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise HTTPException(status_code=400, detail="Недопустимый base_url")
+    origin = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+    if origin not in _allowed_share_origins():
+        raise HTTPException(status_code=400, detail="Недопустимый base_url")
+    return origin
 
 
 def _read_default_feed(request: Request, ttl: int) -> bytes | None:
@@ -74,22 +131,48 @@ def _bookmarked_ids(db: Session, user: Optional[User]) -> set[int]:
     return {row[0] for row in db.query(Bookmark.news_id).filter(Bookmark.user_id == user.id).all()}
 
 
+def _can_arrange(counts: Counter, tail_source, tail_run: int, max_in_row: int) -> bool:
+    total = sum(counts.values())
+    if total == 0:
+        return True
+    for source, count in counts.items():
+        if count <= 0:
+            continue
+        others = total - count
+        if source == tail_source:
+            capacity = (max_in_row - tail_run) + max_in_row * others
+        else:
+            capacity = max_in_row * (others + 1)
+        if count > capacity:
+            return False
+    return True
+
+
 def _diversify(items: List[News], max_in_row: int = 2) -> List[News]:
     """Не более N материалов одного источника подряд (правило ленты)."""
     result: List[News] = []
     pending = list(items)
     while pending:
-        placed = False
+        counts = Counter(item.source_id for item in pending)
+        tail_source = result[-1].source_id if result else None
+        tail_run = 0
+        for item in reversed(result[-max_in_row:]):
+            if item.source_id != tail_source:
+                break
+            tail_run += 1
+        chosen_index = None
         for index, candidate in enumerate(pending):
-            tail = result[-max_in_row:]
-            if len(tail) == max_in_row and all(x.source_id == candidate.source_id for x in tail):
+            if candidate.source_id == tail_source and tail_run >= max_in_row:
                 continue
-            result.append(candidate)
-            pending.pop(index)
-            placed = True
-            break
-        if not placed:
-            result.append(pending.pop(0))
+            remaining = counts.copy()
+            remaining[candidate.source_id] -= 1
+            new_run = tail_run + 1 if candidate.source_id == tail_source else 1
+            if _can_arrange(remaining, candidate.source_id, new_run, max_in_row):
+                chosen_index = index
+                break
+        if chosen_index is None:
+            chosen_index = 0
+        result.append(pending.pop(chosen_index))
     return result
 
 
@@ -158,8 +241,15 @@ def get_news_feed(
     if filters.date_to:
         q = q.filter(News.published_at <= filters.date_to)
     if filters.query and filters.query.strip():
-        pattern = f"%{filters.query.strip()}%"
-        q = q.filter(or_(News.title.ilike(pattern), News.content.ilike(pattern), News.snippet.ilike(pattern)))
+        escaped = filters.query.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        q = q.filter(
+            or_(
+                News.title.ilike(pattern, escape="\\"),
+                News.content.ilike(pattern, escape="\\"),
+                News.snippet.ilike(pattern, escape="\\"),
+            )
+        )
 
     if filters.sort_by == "popular":
         q = q.order_by(desc(News.views_count), desc(News.published_at))
@@ -204,11 +294,16 @@ def get_news_detail(
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
-    news = db.query(News).filter(News.id == news_id).first()
-    if not news or news.deleted:
+    news = db.query(News).filter(News.id == news_id, News.content_status == "active").first()
+    if not news:
         raise HTTPException(status_code=404, detail="Новость не найдена")
 
-    news.views_count = (news.views_count or 0) + 1
+    db.execute(
+        update(News)
+        .where(News.id == news.id)
+        .values(views_count=func.coalesce(News.views_count, 0) + 1)
+        .execution_options(synchronize_session=False)
+    )
 
     if current_user:
         recent = (
@@ -230,8 +325,8 @@ def get_news_detail(
 
 @router.get("/{news_id}/similar", response_model=List[NewsOut])
 def get_similar_news(news_id: DatabaseId, limit: int = Query(4, ge=1, le=12), db: Session = Depends(get_db)):
-    news = db.query(News).filter(News.id == news_id).first()
-    if not news or news.deleted:
+    news = db.query(News).filter(News.id == news_id, News.content_status == "active").first()
+    if not news:
         raise HTTPException(status_code=404, detail="Новость не найдена")
 
     similar: List[News] = []
@@ -268,8 +363,8 @@ def get_ai_summary(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    news = db.query(News).filter(News.id == news_id).first()
-    if not news or news.deleted:
+    news = db.query(News).filter(News.id == news_id, News.content_status == "active").first()
+    if not news:
         raise HTTPException(status_code=404, detail="Новость не найдена")
 
     daily_limit = 50 if premium_access(db, current_user) else 5
@@ -278,16 +373,34 @@ def get_ai_summary(
     if not pref:
         raise HTTPException(status_code=500, detail="Профиль предпочтений не найден")
     today = date.today().isoformat()
-    if pref.ai_usage_date != today:
-        pref.ai_usage_date = today
-        pref.ai_usage_count = 0
-    if pref.ai_usage_count >= daily_limit:
-        raise HTTPException(
-            status_code=429,
-            detail=f"Дневная квота ИИ-саммари исчерпана ({daily_limit}/день). Оформите Premium для увеличения лимита.",
+    reset_result = db.execute(
+        update(UserPreference)
+        .where(
+            UserPreference.user_id == current_user.id,
+            or_(UserPreference.ai_usage_date.is_(None), UserPreference.ai_usage_date != today),
         )
-    pref.ai_usage_count += 1
+        .values(ai_usage_date=today, ai_usage_count=1)
+        .execution_options(synchronize_session=False)
+    )
+    if reset_result.rowcount == 0:
+        increment_result = db.execute(
+            update(UserPreference)
+            .where(
+                UserPreference.user_id == current_user.id,
+                UserPreference.ai_usage_date == today,
+                func.coalesce(UserPreference.ai_usage_count, 0) < daily_limit,
+            )
+            .values(ai_usage_count=func.coalesce(UserPreference.ai_usage_count, 0) + 1)
+            .execution_options(synchronize_session=False)
+        )
+        if increment_result.rowcount != 1:
+            db.rollback()
+            raise HTTPException(
+                status_code=429,
+                detail=f"Дневная квота ИИ-саммари исчерпана ({daily_limit}/день). Оформите Premium для увеличения лимита.",
+            )
     db.commit()
+    db.refresh(pref)
 
     summary = generate_summary(news.title, news.content or news.snippet or "")
     return AiSummaryResponse(
@@ -302,11 +415,11 @@ def get_ai_summary(
 
 @router.get("/{news_id}/share", response_model=ShareInfo)
 def get_share_links(news_id: DatabaseId, base_url: Optional[str] = None, db: Session = Depends(get_db)):
-    news = db.query(News).filter(News.id == news_id).first()
-    if not news or news.deleted:
+    news = db.query(News).filter(News.id == news_id, News.content_status == "active").first()
+    if not news:
         raise HTTPException(status_code=404, detail="Новость не найдена")
 
-    root = (base_url or FRONTEND_URL).rstrip("/")
+    root = _resolve_share_root(base_url)
     article_url = f"{root}/news/{news.id}"
     encoded_url = urllib.parse.quote(article_url)
     encoded_title = urllib.parse.quote(news.title)

@@ -1,8 +1,13 @@
 import { expect, test } from '@playwright/test'
 
-async function login(page, role) {
+const USER = { email: 'user@pulsenews.local', password: 'PnUser!7Kx9mQ2v' }
+const ADMIN = { email: 'admin@pulsenews.local', password: 'PnAdmin!6Hs2yL9c' }
+
+async function login(page, account) {
   await page.goto('/auth')
-  await page.getByRole('button', { name: role, exact: true }).click()
+  await page.locator('input[type="email"]').fill(account.email)
+  await page.locator('#auth-password').fill(account.password)
+  await page.getByRole('button', { name: 'Войти в аккаунт', exact: true }).click()
   await page.waitForURL('**/')
 }
 
@@ -12,14 +17,14 @@ test('гость перенаправляется на вход', async ({ page 
 })
 
 test('пользователь не имеет доступа к панели', async ({ page }) => {
-  await login(page, 'Пользователь')
+  await login(page, USER)
   await page.goto('/admin')
   await expect(page).toHaveURL(/\/403$/)
   await expect(page.getByRole('heading', { name: 'Панель управления' })).toHaveCount(0)
 })
 
 test('администратор: вкладки, создание и удаление тега, изменение статуса источника', async ({ page }) => {
-  await login(page, 'Админ')
+  await login(page, ADMIN)
   const unique = `qa-${Date.now()}`
   const created = []
   // Cleanup only records created by this test, including on assertion failure.
@@ -70,10 +75,14 @@ test('администратор: вкладки, создание и удале
     await page.getByRole('button', { name: 'ТЕГИ', exact: true }).click()
     await expect(tag).toHaveCount(0)
   } finally {
-    const token = await page.evaluate(() => localStorage.getItem('pn_access'))
-    for (const item of created.reverse()) {
-      const response = await page.request.delete(`${item.path}/${item.id}`, { headers: { Authorization: `Bearer ${token}` } })
-      expect([204, 404]).toContain(response.status())
+    // Auth tokens live in memory, so obtain a fresh admin access token via the API.
+    const loginResponse = await page.request.post('/api/auth/login', { data: ADMIN })
+    if (loginResponse.ok()) {
+      const token = (await loginResponse.json()).access_token
+      for (const item of created.reverse()) {
+        const response = await page.request.delete(`${item.path}/${item.id}`, { headers: { Authorization: `Bearer ${token}` } })
+        expect([204, 404]).toContain(response.status())
+      }
     }
   }
 })

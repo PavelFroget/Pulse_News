@@ -4,13 +4,14 @@ It performs language/region/category/tag detection, clickbait scoring and
 extractive summarisation. The interfaces are intentionally model-agnostic: a
 real sklearn/HuggingFace model can be plugged in later without changing the API.
 """
+import hashlib
 import logging
 import re
 import threading
 import time
 from collections import Counter
-from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional, Tuple
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from backend.app.alerts import emit_alert
 
@@ -319,18 +320,22 @@ def detect_date(text: str = "", raw_date: Optional[str] = None) -> datetime:
     # 1. Если передана строка метаданных raw_date
     if raw_date and str(raw_date).strip():
         raw = str(raw_date).strip()
-        for fmt in (
-            "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S",
-            "%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d.%m.%Y %H:%M:%S", "%d.%m.%Y",
-        ):
-            try:
-                return datetime.strptime(raw[:19], fmt[:len(raw[:19])]).replace(tzinfo=None)
-            except Exception:
-                pass
+        iso_candidate = raw[:-1] + "+00:00" if raw.endswith(("Z", "z")) else raw
         try:
-            return datetime.fromisoformat(raw.replace("Z", "+00:00")).replace(tzinfo=None)
+            parsed = datetime.fromisoformat(iso_candidate)
+            if parsed.tzinfo is not None:
+                return parsed.astimezone(timezone.utc).replace(tzinfo=None)
+            return parsed
         except Exception:
             pass
+        for fmt in (
+            "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S",
+            "%Y-%m-%d", "%d.%m.%Y %H:%M:%S", "%d.%m.%Y",
+        ):
+            try:
+                return datetime.strptime(raw, fmt)
+            except Exception:
+                pass
 
     if not text:
         return now
@@ -507,6 +512,7 @@ def _fallback_analyze(title: str, content: str = "", raw_date: Optional[str] = N
         "is_explicit": False,
         "estimated_read_time_min": max(1, round(words / 180)),
         "published_at": detect_date(title, raw_date),
+        "simhash": "0x0000000000000000",
         "is_fallback": True,
         "status": "fallback",
     }
@@ -524,6 +530,7 @@ def _raw_analyze(title: str, content: str = "", raw_date: Optional[str] = None) 
         "is_explicit": is_explicit(text),
         "estimated_read_time_min": max(1, round(words / 180)),
         "published_at": detect_date(text, raw_date),
+        "simhash": f"0x{compute_simhash(text):016x}",
     }
 
 
@@ -542,9 +549,247 @@ def analyze(title: str, content: str = "", raw_date: Optional[str] = None) -> di
         return _fallback_analyze(title, content, raw_date)
 
 
+# ==============================================================================
+# ML News Deduplication & Semantic Similarity (SimHash, Shingles, Containment)
+# ==============================================================================
+
+STOP_WORDS: Set[str] = {
+    "и", "в", "во", "не", "что", "он", "на", "я", "с", "со", "как", "а", "то", "все",
+    "она", "так", "его", "но", "да", "ты", "к", "у", "же", "вы", "за", "бы", "по",
+    "только", "ее", "мне", "было", "вот", "от", "меня", "еще", "нет", "о", "из",
+    "ему", "теперь", "когда", "даже", "ну", "вдруг", "ли", "если", "уже", "или",
+    "ни", "быть", "был", "него", "до", "вас", "нибудь", "опять", "уж", "вам",
+    "ведь", "там", "потом", "себя", "ничего", "ей", "может", "они", "тут", "где",
+    "есть", "надо", "ней", "для", "мы", "тебя", "их", "чем", "была", "сам", "чтоб",
+    "без", "будто", "чего", "раз", "тоже", "себе", "под", "будет", "ж", "тогда",
+    "кто", "этот", "того", "потому", "этого", "какой", "совсем", "ним", "здесь",
+    "этом", "один", "почти", "мой", "тем", "чтобы", "нее", "сейчас", "были", "куда",
+    "зачем", "всех", "никогда", "можно", "при", "наконец", "два", "об", "другой",
+    "хоть", "после", "над", "больше", "тот", "через", "эти", "нас", "про", "всего",
+    "них", "какая", "много", "разве", "три", "эту", "моя", "впрочем", "хорошо",
+    "свою", "этой", "перед", "иногда", "лучше", "чуть", "том", "нельзя", "такой",
+    "им", "более", "всегда", "конечно", "всю", "между",
+    "the", "and", "in", "to", "of", "a", "is", "that", "for", "on", "with", "as",
+    "at", "by", "from", "it", "an", "be", "this", "which", "or", "are", "not",
+}
+
+
+SYNONYMS: Dict[str, str] = {
+    "цб": "банк",
+    "центробанк": "банк",
+    "рф": "росс",
+    "подня": "повы",
+    "подн": "повы",
+    "снизи": "опус",
+    "увели": "повы",
+}
+
+
+def _stem(word: str) -> str:
+    """Lightweight rule-based stemmer and entity normalizer for Russian/English tokens."""
+    w = word.lower()
+    s = w[:4] if len(w) >= 4 else w
+    return SYNONYMS.get(w, SYNONYMS.get(s, s))
+
+
+def _tokenize_text(text: str, remove_stopwords: bool = True) -> List[str]:
+    """Tokenizes and stems words of length >= 2."""
+    raw_tokens = re.findall(r"[а-яёa-z0-9]{2,}", _sanitize_text(text).lower())
+    if remove_stopwords:
+        tokens = [_stem(t) for t in raw_tokens if t not in STOP_WORDS]
+    else:
+        tokens = [_stem(t) for t in raw_tokens]
+    return tokens
+
+
+def _shingles(tokens: List[str], k: int = 2) -> Set[str]:
+    """Generates k-shingle phrases from token sequence."""
+    if len(tokens) < k:
+        return set(tokens)
+    return {" ".join(tokens[i : i + k]) for i in range(len(tokens) - k + 1)}
+
+
+def compute_simhash(text: str, hash_bits: int = 64) -> int:
+    """Computes Charikar's 64-bit SimHash fingerprint for text."""
+    text = _sanitize_text(text)
+    if not text:
+        return 0
+    tokens = _tokenize_text(text)
+    if not tokens:
+        return 0
+
+    token_counts = Counter(tokens)
+    features: List[Tuple[str, int]] = [(t, cnt) for t, cnt in token_counts.items()]
+
+    shingles = _shingles(tokens, k=2)
+    shingle_counts = Counter(shingles)
+    for sh, cnt in shingle_counts.items():
+        features.append((sh, cnt * 2))
+
+    v = [0] * hash_bits
+    for feat, weight in features:
+        h = int(hashlib.md5(feat.encode("utf-8")).hexdigest()[:16], 16)
+        for i in range(hash_bits):
+            if (h >> i) & 1:
+                v[i] += weight
+            else:
+                v[i] -= weight
+
+    fingerprint = 0
+    for i in range(hash_bits):
+        if v[i] > 0:
+            fingerprint |= 1 << i
+    return fingerprint
+
+
+def simhash_hamming_distance(hash1: int, hash2: int) -> int:
+    """Computes bit-level Hamming distance between two 64-bit SimHash fingerprints."""
+    return bin((hash1 ^ hash2) & 0xFFFFFFFFFFFFFFFF).count("1")
+
+
+def simhash_similarity(hash1: int, hash2: int, hash_bits: int = 64) -> float:
+    """Computes normalized similarity [0.0, 1.0] from SimHash fingerprints.
+    Note: For 64-bit SimHash, random uncorrelated texts have an expected Hamming distance
+    of 32 bits. We scale distance linearly over [0, 32] so uncorrelated text yields 0.0.
+    """
+    if hash1 == 0 and hash2 == 0:
+        return 1.0
+    if hash1 == 0 or hash2 == 0:
+        return 0.0
+    dist = simhash_hamming_distance(hash1, hash2)
+    if dist >= 32:
+        return 0.0
+    return max(0.0, min(1.0, 1.0 - (dist / 32.0)))
+
+
+def calculate_news_similarity(
+    title1: str,
+    content1: str,
+    title2: str,
+    content2: str,
+) -> Dict[str, Any]:
+    """Calculates comprehensive semantic and lexical similarity metrics between two articles.
+
+    Combines:
+    - Title token overlap & Jaccard similarity (with entity normalization)
+    - Content SimHash 64-bit fingerprint similarity (calibrated)
+    - Content 2-shingle containment overlap
+    """
+    tok_t1 = _tokenize_text(title1)
+    tok_t2 = _tokenize_text(title2)
+    s_t1, s_t2 = set(tok_t1), set(tok_t2)
+
+    if s_t1 and s_t2:
+        t_inter = len(s_t1 & s_t2)
+        t_union = len(s_t1 | s_t2)
+        t_min = min(len(s_t1), len(s_t2))
+        t_jaccard = t_inter / t_union if t_union > 0 else 0.0
+        t_overlap = t_inter / t_min if t_min > 0 else 0.0
+        title_score = 0.4 * t_jaccard + 0.6 * t_overlap
+    else:
+        title_score = 0.0
+
+    text1 = f"{title1}. {content1 or ''}"
+    text2 = f"{title2}. {content2 or ''}"
+
+    sh1 = compute_simhash(text1)
+    sh2 = compute_simhash(text2)
+    simhash_score = simhash_similarity(sh1, sh2)
+    dist = simhash_hamming_distance(sh1, sh2)
+
+    tok_c1 = _tokenize_text(content1 or "")
+    tok_c2 = _tokenize_text(content2 or "")
+    s_c1, s_c2 = set(tok_c1), set(tok_c2)
+
+    if s_c1 and s_c2:
+        c_inter = len(s_c1 & s_c2)
+        c_union = len(s_c1 | s_c2)
+        c_min = min(len(s_c1), len(s_c2))
+        c_jaccard = c_inter / c_union if c_union > 0 else 0.0
+        c_overlap = c_inter / c_min if c_min > 0 else 0.0
+        content_score = 0.4 * simhash_score + 0.3 * c_jaccard + 0.3 * c_overlap
+    else:
+        content_score = simhash_score
+
+    # Composite score
+    if content1 and content2:
+        composite = 0.50 * title_score + 0.50 * content_score
+    else:
+        composite = 0.75 * title_score + 0.25 * content_score
+
+    composite = round(max(0.0, min(1.0, composite)), 4)
+
+    return {
+        "similarity_score": composite,
+        "title_similarity": round(title_score, 4),
+        "content_similarity": round(content_score, 4),
+        "simhash_similarity": round(simhash_score, 4),
+        "simhash1": f"0x{sh1:016x}",
+        "simhash2": f"0x{sh2:016x}",
+        "hamming_distance": dist,
+    }
+
+
+def is_near_duplicate(
+    title1: str,
+    content1: str,
+    title2: str,
+    content2: str,
+    threshold: float = 0.60,
+) -> Tuple[bool, float, Dict[str, Any]]:
+    """Checks whether two articles are near-duplicates using ML ensemble scoring.
+    Protected by Circuit Breaker.
+    """
+    if not ml_circuit_breaker.can_execute():
+        logger.warning("ML circuit breaker is OPEN. Returning fallback non-duplicate.")
+        return False, 0.0, {"status": "fallback", "is_fallback": True}
+    try:
+        details = calculate_news_similarity(title1, content1, title2, content2)
+        score = details["similarity_score"]
+        ml_circuit_breaker.record_success()
+        return score >= threshold, score, details
+    except Exception as err:
+        ml_circuit_breaker.record_failure(err)
+        return False, 0.0, {"status": "fallback", "error": str(err), "is_fallback": True}
+
+
+def find_duplicate_candidate(
+    new_title: str,
+    new_content: str,
+    candidates: List[Dict[str, Any]],
+    threshold: float = 0.60,
+) -> Optional[Tuple[Dict[str, Any], float, Dict[str, Any]]]:
+    """Finds the best matching near-duplicate among existing candidate news articles."""
+    best_candidate = None
+    best_score = 0.0
+    best_details: Dict[str, Any] = {}
+
+    for cand in candidates:
+        cand_title = cand.get("title") or ""
+        cand_content = cand.get("content") or ""
+        is_dup, score, details = is_near_duplicate(
+            new_title,
+            new_content,
+            cand_title,
+            cand_content,
+            threshold=threshold,
+        )
+        if is_dup and score > best_score:
+            best_score = score
+            best_candidate = cand
+            best_details = details
+
+    if best_candidate and best_score >= threshold:
+        return best_candidate, best_score, best_details
+    return None
+
+
 # Алиасы функций согласно DoD
 extract_tags = detect_tags
 parse_date = detect_date
+calculate_similarity = calculate_news_similarity
+is_duplicate = is_near_duplicate
+find_duplicate = find_duplicate_candidate
 
 
 class NewsAnalyzerML:
@@ -603,6 +848,28 @@ class NewsAnalyzerML:
     @classmethod
     def analyze(cls, title: str, content: str = "", raw_date: Optional[str] = None) -> dict:
         return analyze(title, content, raw_date)
+
+    @staticmethod
+    def compute_simhash(text: str) -> int:
+        return compute_simhash(text)
+
+    @staticmethod
+    def calculate_similarity(
+        title1: str, content1: str, title2: str, content2: str
+    ) -> Dict[str, Any]:
+        return calculate_news_similarity(title1, content1, title2, content2)
+
+    @staticmethod
+    def is_duplicate(
+        title1: str, content1: str, title2: str, content2: str, threshold: float = 0.60
+    ) -> Tuple[bool, float, Dict[str, Any]]:
+        return is_near_duplicate(title1, content1, title2, content2, threshold)
+
+    @staticmethod
+    def find_duplicate(
+        title: str, content: str, candidates: List[Dict[str, Any]], threshold: float = 0.60
+    ) -> Optional[Tuple[Dict[str, Any], float, Dict[str, Any]]]:
+        return find_duplicate_candidate(title, content, candidates, threshold)
 
 
 # Алиас класса согласно ТЗ/DoD

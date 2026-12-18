@@ -49,6 +49,16 @@ goto wait_docker
 
 :docker_ready
 
+if not defined SECRET_KEY (
+  echo [INFO] SECRET_KEY не задан - генерирую временный ключ для локального запуска...
+  for /f "delims=" %%i in ('powershell -NoProfile -Command "[guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')"') do set "SECRET_KEY=%%i"
+)
+if not defined SECRET_KEY (
+  echo [ОШИБКА] Не удалось сгенерировать SECRET_KEY. Задайте его вручную.
+  pause
+  exit /b 1
+)
+
 echo [2/4] Сборка и запуск контейнеров...
 docker compose up -d --build
 if errorlevel 1 (
@@ -75,7 +85,10 @@ goto wait_app
 
 :app_ready
 setlocal DisableDelayedExpansion
-echo [4/4] Готово. Открываю браузер...
+echo [4/5] Создание тестовых аккаунтов...
+docker compose exec -T backend python /app/scripts/seed_dev.py
+if errorlevel 1 echo [ПРЕДУПРЕЖДЕНИЕ] Не удалось создать тестовые аккаунты. Проверьте TEST_ACCOUNTS.md и docker compose logs backend.
+echo [5/5] Готово. Открываю браузер...
 start "" http://localhost:5173
 
 echo.
@@ -86,10 +99,11 @@ echo   Frontend:  http://localhost:5173
 echo   API docs:  http://localhost:8000/api/docs
 echo   Health:    http://localhost:8000/api/health
 echo.
-echo   Демо-аккаунты:
-echo     user@pulsenews.local     / Demo123!
-echo     premium@pulsenews.local  / Demo123!
-echo     admin@pulsenews.local    / Admin123!
+echo   Тестовые аккаунты (только для разработки):
+echo     user@pulsenews.local     / PnUser!7Kx9mQ2v
+echo     premium@pulsenews.local  / PnPremium!4Rt8wZ3n
+echo     admin@pulsenews.local    / PnAdmin!6Hs2yL9c
+echo   Подробнее: TEST_ACCOUNTS.md
 echo.
 echo   Остановка: start\stop.bat
 echo ============================================================

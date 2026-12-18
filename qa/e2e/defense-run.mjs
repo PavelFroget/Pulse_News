@@ -63,9 +63,19 @@ async function step(name, fn) {
   }
 }
 
-async function demoLogin(label, email) {
+const DEV_ACCOUNTS = {
+  'user@pulsenews.local': process.env.SEED_USER_PASSWORD || 'PnUser!7Kx9mQ2v',
+  'premium@pulsenews.local': process.env.SEED_PREMIUM_PASSWORD || 'PnPremium!4Rt8wZ3n',
+  'admin@pulsenews.local': process.env.SEED_ADMIN_PASSWORD || 'PnAdmin!6Hs2yL9c',
+}
+
+async function formLogin(email) {
+  const password = DEV_ACCOUNTS[email]
+  if (!password) throw new Error(`Нет тестового пароля для ${email}`)
   await page.goto(`${base}/auth`, { waitUntil: 'domcontentloaded' })
-  await page.getByRole('button', { name: label, exact: true }).click()
+  await page.locator('input[type="email"]').fill(email)
+  await page.locator('#auth-password').fill(password)
+  await page.getByRole('button', { name: 'Войти в аккаунт', exact: true }).click()
   await page.waitForURL((url) => url.pathname === '/', { timeout: 20000 })
   await page.getByRole('button', { name: new RegExp(escapeRegExp(email)) }).first().waitFor({ state: 'visible', timeout: 15000 })
   await page.locator('article').first().waitFor({ state: 'visible', timeout: 15000 })
@@ -108,7 +118,7 @@ try {
   })
 
   await step('Тестовый аккаунт «Пользователь»: вход, почта и роль видны', async () => {
-    await demoLogin('Пользователь', 'user@pulsenews.local')
+    await formLogin('user@pulsenews.local')
     const navText = await page.getByRole('button', { name: /user@pulsenews\.local/ }).first().innerText()
     if (!/Пользователь/i.test(navText)) throw new Error(`Роль пользователя не отображается: ${navText}`)
     accounts.push({ role: 'user', email: 'user@pulsenews.local', login: 'passed' })
@@ -158,7 +168,7 @@ try {
 
   await step('Аккаунт «Premium»: вход и страница премиум-подписки', async () => {
     await logout('user@pulsenews.local')
-    await demoLogin('Premium', 'premium@pulsenews.local')
+    await formLogin('premium@pulsenews.local')
     const navText = await page.getByRole('button', { name: /premium@pulsenews\.local/ }).first().innerText()
     if (!/Premium/i.test(navText)) throw new Error(`Роль Premium не отображается: ${navText}`)
     await shot('06-premium-home.png')
@@ -175,7 +185,7 @@ try {
 
   await step('Тестовый аккаунт «Админ»: вход и панель управления', async () => {
     await logout('premium@pulsenews.local')
-    await demoLogin('Админ', 'admin@pulsenews.local')
+    await formLogin('admin@pulsenews.local')
     const navText = await page.getByRole('button', { name: /admin@pulsenews\.local/ }).first().innerText()
     if (!/Администратор/i.test(navText)) throw new Error(`Роль администратора не отображается: ${navText}`)
     await shot('08-admin-home.png')

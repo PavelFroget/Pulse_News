@@ -128,6 +128,9 @@ export default function PaymentModal({
       checkoutKey.current ??= crypto.randomUUID()
       const subscription = await createSubscription({
         planId: plan.id,
+        period,
+        plan,
+        user,
         paymentMethodToken: { declined: 'pm_declined', timeout: 'pm_timeout' }[simulation] || 'pm_demo',
         idempotencyKey: checkoutKey.current,
       })

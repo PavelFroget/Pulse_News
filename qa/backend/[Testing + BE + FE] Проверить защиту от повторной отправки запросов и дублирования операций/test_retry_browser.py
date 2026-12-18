@@ -183,7 +183,7 @@ def test_registration_retry_after_response_loss_recovers_the_account(page):
 
 
 def test_tag_double_click_then_retry_after_response_loss(page):
-    login(page, {"email": "admin@pulsenews.local", "password": "Admin123!"})
+    login(page, {"email": "admin@pulsenews.local", "password": "PnAdmin!6Hs2yL9c"})
     page.goto("/admin")
     page.get_by_role("button", name="ТЕГИ", exact=True).click()
     unique = f"qa27-tag-{uuid4().hex}"
@@ -227,7 +227,7 @@ def test_tag_double_click_then_retry_after_response_loss(page):
 
 
 def test_tag_changed_form_data_gets_new_idempotency_key(page):
-    login(page, {"email": "admin@pulsenews.local", "password": "Admin123!"})
+    login(page, {"email": "admin@pulsenews.local", "password": "PnAdmin!6Hs2yL9c"})
     page.goto("/admin")
     page.get_by_role("button", name="ТЕГИ", exact=True).click()
     first_unique = f"qa27-tag-{uuid4().hex}"
@@ -275,7 +275,7 @@ def test_tag_changed_form_data_gets_new_idempotency_key(page):
 
 
 def test_tag_repeated_enter_sends_one_request(page):
-    login(page, {"email": "admin@pulsenews.local", "password": "Admin123!"})
+    login(page, {"email": "admin@pulsenews.local", "password": "PnAdmin!6Hs2yL9c"})
     page.goto("/admin")
     page.get_by_role("button", name="ТЕГИ", exact=True).click()
     unique = f"qa27-tag-{uuid4().hex}"

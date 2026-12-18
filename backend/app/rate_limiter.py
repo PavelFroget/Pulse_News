@@ -1,4 +1,5 @@
 """Brute-force and rate-limiting protection for authentication endpoints."""
+import ipaddress
 import logging
 import math
 import threading
@@ -29,8 +30,14 @@ except ImportError:
         AUTH_MAX_FAILED_ATTEMPTS: int = 5
         AUTH_LOCKOUT_SECONDS: int = 300
         AUTH_ATTEMPT_WINDOW_SECONDS: int = 300
+        TRUSTED_PROXIES: str = "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+        ML_RATE_LIMIT_ENABLED: bool = True
+        ML_RATE_LIMIT_PER_MINUTE: int = 60
+        ML_RATE_LIMIT_WINDOW_SECONDS: int = 60
 
     settings = _FallbackSettings()
+
+DEFAULT_TRUSTED_PROXIES = "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
 
 logger = logging.getLogger("pulsenews.security.ratelimit")
 
@@ -69,22 +76,71 @@ class LoginRateLimiter:
     def enabled(self) -> bool:
         return self._enabled if self._enabled is not None else settings.AUTH_RATE_LIMIT_ENABLED
 
+    @staticmethod
+    def _parse_ip(value: Optional[str]):
+        if not value:
+            return None
+        candidate = value.strip()
+        if candidate.startswith("[") and candidate.endswith("]"):
+            candidate = candidate[1:-1]
+        try:
+            return ipaddress.ip_address(candidate)
+        except ValueError:
+            return None
+
+    def _is_trusted_proxy(self, host: Optional[str]) -> bool:
+        ip = self._parse_ip(host)
+        if ip is None:
+            return False
+        raw_networks = getattr(settings, "TRUSTED_PROXIES", DEFAULT_TRUSTED_PROXIES) or ""
+        for item in raw_networks.split(","):
+            item = item.strip()
+            if not item:
+                continue
+            try:
+                network = ipaddress.ip_network(item, strict=False)
+            except ValueError:
+                continue
+            if ip in network:
+                return True
+        return False
+
     def get_client_ip(self, request: Request) -> str:
-        """Extracts client IP, accounting for reverse proxies."""
-        forwarded_for = request.headers.get("x-forwarded-for")
-        if forwarded_for:
-            # First IP in list is the original client
-            ip = forwarded_for.split(",")[0].strip()
-            if ip:
-                return ip
-        real_ip = request.headers.get("x-real-ip")
-        if real_ip:
-            return real_ip.strip()
+        """Extracts client IP, trusting proxy headers only from configured proxies."""
+        direct_host = None
         if request.client and request.client.host:
-            return request.client.host.strip()
+            direct_host = request.client.host.strip()
+
+        if direct_host and self._is_trusted_proxy(direct_host):
+            forwarded_for = request.headers.get("x-forwarded-for")
+            if forwarded_for:
+                # First IP in list is the original client
+                first = forwarded_for.split(",")[0].strip()
+                if self._parse_ip(first) is not None:
+                    return first
+            real_ip = request.headers.get("x-real-ip")
+            if real_ip:
+                candidate = real_ip.strip()
+                if self._parse_ip(candidate) is not None:
+                    return candidate
+
+        if direct_host:
+            return direct_host
         return "127.0.0.1"
 
     _get_client_ip = get_client_ip
+
+    def _prune_expired(self, now: float) -> None:
+        """Removes expired lockouts and stale attempt keys (caller holds self._lock)."""
+        for key in [k for k, until in self._lockouts.items() if until <= now]:
+            self._lockouts.pop(key, None)
+        window = self.window_seconds
+        for key in list(self._attempts):
+            attempts = [t for t in self._attempts.get(key, []) if now - t <= window]
+            if attempts:
+                self._attempts[key] = attempts
+            else:
+                self._attempts.pop(key, None)
 
     def _is_blocked(self, key: str, now: float) -> Tuple[bool, int]:
         """Checks if a key is currently locked out."""
@@ -143,6 +199,7 @@ class LoginRateLimiter:
         lockout_duration = self.lockout_seconds
 
         with self._lock:
+            self._prune_expired(now)
             for key in keys:
                 attempts = self._attempts.get(key, [])
                 # Filter out expired attempts
@@ -212,11 +269,9 @@ class LoginRateLimiter:
         """Returns statistics on active lockouts and tracked items."""
         with self._lock:
             now = time.time()
-            active_lockouts = {
-                k: math.ceil(v - now) for k, v in self._lockouts.items() if v > now
-            }
+            self._prune_expired(now)
             return {
-                "active_lockouts_count": len(active_lockouts),
+                "active_lockouts_count": len(self._lockouts),
                 "tracked_keys_count": len(self._attempts),
                 "enabled": settings.AUTH_RATE_LIMIT_ENABLED,
                 "max_attempts": settings.AUTH_MAX_FAILED_ATTEMPTS,
@@ -224,4 +279,73 @@ class LoginRateLimiter:
             }
 
 
+class MLRateLimiter:
+    """Thread-safe sliding-window rate limiter keyed by authenticated user."""
+
+    def __init__(
+        self,
+        max_requests: Optional[int] = None,
+        window_seconds: Optional[int] = None,
+        enabled: Optional[bool] = None,
+    ):
+        self._lock = threading.Lock()
+        self._requests: Dict[str, List[float]] = {}
+        self._max_requests = max_requests
+        self._window_seconds = window_seconds
+        self._enabled = enabled
+
+    @property
+    def max_requests(self) -> int:
+        value = self._max_requests if self._max_requests is not None else getattr(settings, "ML_RATE_LIMIT_PER_MINUTE", 60)
+        return max(1, int(value))
+
+    @property
+    def window_seconds(self) -> int:
+        value = (
+            self._window_seconds
+            if self._window_seconds is not None
+            else getattr(settings, "ML_RATE_LIMIT_WINDOW_SECONDS", 60)
+        )
+        return max(1, int(value))
+
+    @property
+    def enabled(self) -> bool:
+        return self._enabled if self._enabled is not None else getattr(settings, "ML_RATE_LIMIT_ENABLED", True)
+
+    def consume(self, key: str) -> Tuple[int, int]:
+        """Consumes one request for ``key`` or raises HTTP 429 with retry headers."""
+        if not self.enabled:
+            return 0, 0
+
+        now = time.time()
+        window = self.window_seconds
+        limit = self.max_requests
+        with self._lock:
+            timestamps = [t for t in self._requests.get(key, []) if now - t < window]
+            if len(timestamps) >= limit:
+                retry_after = max(1, math.ceil(window - (now - timestamps[0])))
+                self._requests[key] = timestamps
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=f"Превышен лимит запросов к ML-сервису ({limit} в минуту). Повторите через {retry_after} сек.",
+                    headers={
+                        "Retry-After": str(retry_after),
+                        "X-RateLimit-Limit": str(limit),
+                        "X-RateLimit-Remaining": "0",
+                    },
+                )
+            timestamps.append(now)
+            self._requests[key] = timestamps
+            if len(self._requests) > 2048:
+                for stale_key in [k for k, items in self._requests.items() if not any(now - t < window for t in items)]:
+                    self._requests.pop(stale_key, None)
+            return limit, max(0, limit - len(timestamps))
+
+    def reset(self) -> None:
+        """Resets all counters (useful for unit tests)."""
+        with self._lock:
+            self._requests.clear()
+
+
 login_rate_limiter = LoginRateLimiter()
+ml_rate_limiter = MLRateLimiter()

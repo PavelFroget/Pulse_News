@@ -1,9 +1,18 @@
 import { expect, test } from '../../e2e/node_modules/@playwright/test/index.mjs'
 
+const PREMIUM = { email: 'premium@pulsenews.local', password: 'PnPremium!4Rt8wZ3n' }
+const USER = { email: 'user@pulsenews.local', password: 'PnUser!7Kx9mQ2v' }
+
+async function login(page, account) {
+  await page.locator('input[type="email"]').fill(account.email)
+  await page.locator('#auth-password').fill(account.password)
+  await page.getByRole('button', { name: 'Войти в аккаунт', exact: true }).click()
+}
+
 test('гость → вход Premium → возврат в избранное → экспорт JSON', async ({ page }) => {
   await page.goto('/bookmarks')
   await expect(page).toHaveURL(/\/auth\?next=%2Fbookmarks/)
-  await page.getByRole('button', { name: 'Premium', exact: true }).click()
+  await login(page, PREMIUM)
   await expect(page).toHaveURL(/\/bookmarks$/)
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Избранное')
   await expect(page.getByRole('button', { name: 'JSON', exact: true })).toBeEnabled()
@@ -21,19 +30,41 @@ test('гость → вход Premium → возврат в избранное �
 
 test('обычный пользователь видит предложение Premium без кнопок экспорта', async ({ page }) => {
   await page.goto('/auth?next=%2Fbookmarks')
-  await page.getByRole('button', { name: 'Пользователь', exact: true }).click()
+  await login(page, USER)
   await expect(page).toHaveURL(/\/bookmarks$/)
   await expect(page.getByRole('link', { name: 'Экспорт на Premium' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'JSON', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'CSV', exact: true })).toHaveCount(0)
-  const token = await page.evaluate(() => localStorage.getItem('pn_access'))
+  const storage = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage)))
+  expect(Object.keys(storage).some((key) => /token|access|refresh/i.test(key))).toBe(false)
+
+  const loginResponse = await page.request.post('/api/auth/login', { data: USER })
+  expect(loginResponse.ok()).toBeTruthy()
+  const token = (await loginResponse.json()).access_token
   const response = await page.request.get('/api/bookmarks/export', { headers: { Authorization: `Bearer ${token}` } })
   expect(response.status()).toBe(403)
 })
 
+async function registerAccount(page) {
+  const credentials = {
+    email: `qa26-${crypto.randomUUID()}@example.test`,
+    password: 'TestPremium26!',
+  }
+  const created = await page.request.post('/api/auth/register', { data: credentials })
+  expect(created.status()).toBe(201)
+  return { credentials, session: await created.json() }
+}
+
+async function uiLogin(page, credentials, nextPath) {
+  await page.context().clearCookies()
+  await page.goto(`/auth?next=${encodeURIComponent(nextPath)}`)
+  await login(page, credentials)
+}
+
 test('тестовая оплата без карты, отмена и доступ до конца периода', async ({ page }) => {
-  await page.goto('/auth?next=%2Fpremium%3Fcheckout%3D1%26plan%3Dmonthly')
-  await page.getByRole('button', { name: 'Пользователь', exact: true }).click()
+  const { credentials } = await registerAccount(page)
+  await uiLogin(page, credentials, '/premium?plan=monthly&checkout=1')
+  await expect(page).toHaveURL(/\/premium/)
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
   await expect(dialog.locator('input:not([type="checkbox"])')).toHaveCount(0)
@@ -48,19 +79,11 @@ test('тестовая оплата без карты, отмена и дост�
 })
 
 async function checkout(page, plan = 'monthly') {
-  const created = await page.request.post('/api/auth/register', { data: {
-    email: `qa26-${crypto.randomUUID()}@example.test`, password: 'TestPremium26!',
-  } })
-  expect(created.status()).toBe(201)
-  const session = await created.json()
-  await page.goto('/')
-  await page.evaluate(({ access_token, refresh_token, user }) => {
-    localStorage.setItem('pn_access', access_token)
-    localStorage.setItem('pn_refresh', refresh_token)
-    localStorage.setItem('pn_user', JSON.stringify(user))
-  }, session)
-  await page.goto(`/premium?plan=${plan}&checkout=1`)
+  const { credentials, session } = await registerAccount(page)
+  await uiLogin(page, credentials, `/premium?plan=${plan}&checkout=1`)
+  await expect(page).toHaveURL(/\/premium/)
   const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
   await dialog.getByRole('checkbox').check()
   return { dialog, submit: dialog.getByRole('button', { name: /Проверить оплату/ }),
     headers: { Authorization: `Bearer ${session.access_token}` } }

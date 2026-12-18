@@ -9,12 +9,12 @@
 ---
 
 ## 2. Предусловия (Preconditions)
-- Пользователь с email `user@pulsenews.local` и паролем `Demo123!` существует в БД.
+- Пользователь с email `user@pulsenews.local` и паролем `PnUser!7Kx9mQ2v` существует в БД.
 
 ---
 
 ## 3. Тестовые данные (Test Data)
-- Эндпоинт `POST /api/auth/login`, тело: `{"email": "user@pulsenews.local", "password": "Demo123!"}`
+- Эндпоинт `POST /api/auth/login`, тело: `{"email": "user@pulsenews.local", "password": "PnUser!7Kx9mQ2v"}`
 
 ---
 

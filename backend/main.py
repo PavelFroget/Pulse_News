@@ -27,12 +27,10 @@ logger = logging.getLogger("pulsenews.db")
 def _initialize_database(bind=None):
     database.init_db(bind)
 
-    from backend.db.seed import disable_default_demo_accounts, seed_database, seed_plans
+    from backend.db.seed import seed_database, seed_plans
 
     session = database.SessionLocal() if bind is None else database.SessionLocal(bind=bind)
     with session as db:
-        if not settings.DEMO_MODE:
-            disable_default_demo_accounts(db)
         if settings.SEED_ON_START:
             seed_database(db)
         else:
@@ -122,7 +120,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
-    allow_credentials=True,
+    allow_credentials=settings.cors_allow_credentials,
     allow_methods=["*"],
     allow_headers=["*"],
 )

@@ -1,13 +1,17 @@
-"""Deterministic demo data: 120+ news, catalogues, demo accounts and clusters."""
+"""Deterministic seed data: 120+ news, catalogues and clusters.
+
+Development/test accounts are seeded separately by ``seed_dev_accounts`` (invoked
+explicitly from ``scripts/seed_dev.py``) and are never created automatically in production.
+"""
 import json
+import os
 import random
 import re
 from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from backend.app.config import settings
-from backend.app.security import hash_password, revoke_user_sessions, verify_password
+from backend.app.security import hash_password, verify_password
 from backend.db.models import (
     Plan,
     Subscription,
@@ -355,29 +359,75 @@ def _seed_catalog(db: Session) -> dict:
     }
 
 
-DEMO_ACCOUNTS = [
-    ("admin@pulsenews.local", "Admin123!", "admin"),
-    ("user@pulsenews.local", "Demo123!", "user"),
-    ("premium@pulsenews.local", "Demo123!", "premium"),
-]
+DEV_ACCOUNTS = (
+    {
+        "name": "user",
+        "email": "user@pulsenews.local",
+        "role": "user",
+        "password_env": "SEED_USER_PASSWORD",
+        "default_password": "PnUser!7Kx9mQ2v",
+    },
+    {
+        "name": "premium",
+        "email": "premium@pulsenews.local",
+        "role": "premium",
+        "password_env": "SEED_PREMIUM_PASSWORD",
+        "default_password": "PnPremium!4Rt8wZ3n",
+    },
+    {
+        "name": "admin",
+        "email": "admin@pulsenews.local",
+        "role": "admin",
+        "password_env": "SEED_ADMIN_PASSWORD",
+        "default_password": "PnAdmin!6Hs2yL9c",
+    },
+)
 
 
-def disable_default_demo_accounts(db: Session) -> None:
-    for email, password, _ in DEMO_ACCOUNTS:
-        user = db.query(User).filter_by(email=email, status="active").first()
-        if user and verify_password(password, user.password_hash):
-            user.status = "inactive"
-            revoke_user_sessions(db, user.id)
+def dev_account_password(account: dict) -> str:
+    """Returns the password from env or the documented strong dev default."""
+    configured = (os.getenv(account["password_env"]) or "").strip()
+    return configured or account["default_password"]
 
 
-def _seed_users(db: Session, refs: dict) -> None:
-    for email, password, role in DEMO_ACCOUNTS:
-        if db.query(User).filter(User.email == email).first():
+def _ensure_roles(db: Session) -> dict:
+    roles = {role.name: role for role in db.query(Role).all()}
+    for name, description in ROLES:
+        if name not in roles:
+            role = Role(name=name, description=description)
+            db.add(role)
+            db.flush()
+            roles[name] = role
+    return {name: role.id for name, role in roles.items()}
+
+
+def seed_dev_accounts(db: Session) -> dict:
+    """Idempotently creates or reconciles the three development/test accounts.
+
+    Intended only for local development and tests. Production seeding is blocked in
+    ``scripts/seed_dev.py`` when ``ENV=production``.
+    """
+    seed_plans(db)
+    role_ids = _ensure_roles(db)
+    created = []
+    existing = []
+    for account in DEV_ACCOUNTS:
+        email = account["email"].lower()
+        password = dev_account_password(account)
+        user = db.query(User).filter(User.email == email).first()
+        if user:
+            existing.append(email)
+            # Restore documented dev credentials/access if an older seed or a
+            # manual edit left the account out of sync with the current seed.
+            if not verify_password(password, user.password_hash):
+                user.password_hash = hash_password(password)
+            user.role_id = role_ids[account["role"]]
+            user.status = "active"
             continue
         user = User(
             email=email,
             password_hash=hash_password(password),
-            role_id=refs["roles"][role],
+            role_id=role_ids[account["role"]],
             status="active",
         )
         db.add(user)
@@ -386,8 +436,8 @@ def _seed_users(db: Session, refs: dict) -> None:
             UserPreference(
                 user_id=user.id,
                 muted_sources="[]",
-                favorite_tags=json.dumps([refs["tags"]["ИИ"], refs["tags"]["Кибербезопасность"]]),
-                favorite_categories=json.dumps([refs["categories"]["Технологии"]]),
+                favorite_tags="[]",
+                favorite_categories="[]",
                 sensitive_categories_opt_in=False,
                 ai_usage_count=0,
             )
@@ -400,7 +450,87 @@ def _seed_users(db: Session, refs: dict) -> None:
                 marketing_consent=False,
             )
         )
-    db.flush()
+        created.append(email)
+    premium = db.query(User).filter(User.email == "premium@pulsenews.local").first()
+    if premium:
+        now = datetime.utcnow()
+        subscription = (
+            db.query(Subscription)
+            .filter(Subscription.user_id == premium.id)
+            .order_by(Subscription.created_at.desc())
+            .first()
+        )
+        if subscription is None:
+            db.add(
+                Subscription(
+                    id="dev-premium",
+                    user_id=premium.id,
+                    owner_slot=premium.id,
+                    plan_id="monthly",
+                    started_at=now,
+                    expires_at=now + timedelta(days=3650),
+                    auto_renew=True,
+                )
+            )
+        elif not subscription.expires_at or subscription.expires_at <= now:
+            subscription.plan_id = "monthly"
+            subscription.started_at = subscription.started_at or now
+            subscription.expires_at = now + timedelta(days=3650)
+            subscription.auto_renew = True
+            subscription.owner_slot = premium.id
+    db.commit()
+    # When news already exists (e.g. accounts seeded after startup), give the seeded
+    # user/premium accounts the same starter bookmarks and history as first-run seeding.
+    _seed_dev_activity(db)
+    return {
+        "created": created,
+        "existing": existing,
+        "users": db.query(User).count(),
+    }
+
+
+def _seed_dev_activity(db: Session, refs: dict | None = None) -> None:
+    """Idempotently adds starter bookmarks, reading history and a saved filter."""
+    user = db.query(User).filter(User.email == "user@pulsenews.local").first()
+    premium = db.query(User).filter(User.email == "premium@pulsenews.local").first()
+    if not (user or premium):
+        return
+    news_items = db.query(News).order_by(News.id).limit(15).all()
+    if not news_items:
+        return
+
+    for offset, news in enumerate(news_items[:8]):
+        if user and not db.query(Bookmark).filter(Bookmark.user_id == user.id, Bookmark.news_id == news.id).first():
+            db.add(Bookmark(user_id=user.id, news_id=news.id))
+        if premium and offset < 4 and not db.query(Bookmark).filter(Bookmark.user_id == premium.id, Bookmark.news_id == news.id).first():
+            db.add(Bookmark(user_id=premium.id, news_id=news.id))
+
+    now = datetime.utcnow()
+    for offset, news in enumerate(news_items[:15]):
+        if user and not db.query(ViewHistory).filter(ViewHistory.user_id == user.id, ViewHistory.news_id == news.id).first():
+            db.add(ViewHistory(user_id=user.id, news_id=news.id, viewed_at=now - timedelta(hours=offset + 1)))
+
+    if user and not db.query(SavedFilter).filter(SavedFilter.user_id == user.id, SavedFilter.name == "Технологии и ИИ").first():
+        category_id = (refs or {}).get("categories", {}).get("Технологии")
+        tag_id = (refs or {}).get("tags", {}).get("ИИ")
+        if category_id is None:
+            category = db.query(Category).filter(Category.name == "Технологии").first()
+            category_id = category.id if category else None
+        if tag_id is None:
+            tag = db.query(Tag).filter(Tag.name == "ИИ").first()
+            tag_id = tag.id if tag else None
+        if category_id and tag_id:
+            db.add(
+                SavedFilter(
+                    user_id=user.id,
+                    name="Технологии и ИИ",
+                    filter_payload=json.dumps(
+                        {"category_id": category_id, "tag_ids": [tag_id]},
+                        ensure_ascii=False,
+                    ),
+                )
+            )
+    db.commit()
 
 
 def _seed_news(db: Session, refs: dict) -> None:
@@ -466,30 +596,8 @@ def _seed_news(db: Session, refs: dict) -> None:
         duplicate.snippet = "Материал дополняет картину события и приводит комментарии участников."
     db.flush()
 
-    user = db.query(User).filter(User.email == "user@pulsenews.local").first()
-    premium = db.query(User).filter(User.email == "premium@pulsenews.local").first()
-    for offset, news in enumerate(items[:8]):
-        if user and not db.query(Bookmark).filter(Bookmark.user_id == user.id, Bookmark.news_id == news.id).first():
-            db.add(Bookmark(user_id=user.id, news_id=news.id))
-        if premium and offset < 4 and not db.query(Bookmark).filter(Bookmark.user_id == premium.id, Bookmark.news_id == news.id).first():
-            db.add(Bookmark(user_id=premium.id, news_id=news.id))
-
-    for offset, news in enumerate(items[:15]):
-        if user:
-            db.add(ViewHistory(user_id=user.id, news_id=news.id, viewed_at=now - timedelta(hours=offset + 1)))
-
-    if user:
-        db.add(
-            SavedFilter(
-                user_id=user.id,
-                name="Технологии и ИИ",
-                filter_payload=json.dumps(
-                    {"category_id": refs["categories"]["Технологии"], "tag_ids": [refs["tags"]["ИИ"]]},
-                    ensure_ascii=False,
-                ),
-            )
-        )
-    db.flush()
+    db.commit()
+    _seed_dev_activity(db, refs)
 
 
 def seed_plans(db: Session):
@@ -501,7 +609,7 @@ def seed_plans(db: Session):
             try:
                 with db.begin_nested():
                     db.add(Plan(id=code, name=name, price=price, currency="RUB", period=period,
-                                features=["Экспорт закладок", "50 ИИ-саммари в день"]))
+                                features=["??????? ????????", "50 ??-??????? ? ????"]))
             except IntegrityError:
                 if not db.get(Plan, code):
                     raise
@@ -510,14 +618,6 @@ def seed_plans(db: Session):
 def seed_database(db: Session) -> dict:
     seed_plans(db)
     refs = _seed_catalog(db)
-    if settings.DEMO_MODE:
-        _seed_users(db, refs)
-        premium = db.query(User).filter_by(email="premium@pulsenews.local").one()
-        if not db.query(Subscription).filter_by(user_id=premium.id).first():
-            now = datetime.utcnow()
-            db.add(Subscription(id="demo-premium", user_id=premium.id, owner_slot=premium.id,
-                                plan_id="monthly", started_at=now, expires_at=now + timedelta(days=30),
-                                auto_renew=False))
     _seed_news(db, refs)
     db.commit()
     return {

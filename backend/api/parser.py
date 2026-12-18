@@ -1,34 +1,21 @@
 """API router for news parser diagnostics, testing and controls."""
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
 from backend.app.schemas import TelegramMetadata
-from backend.app.security import get_current_user_optional
+from backend.app.security import require_admin
 from backend.db.database import get_db
-from backend.db.models import News, Source, User
+from backend.db.models import News, Source
 from backend.parsers import runner
 
 router = APIRouter(prefix="/parser", tags=["Парсер новостей"])
 
 
-def _verify_parser_access(current_user: Optional[User] = Depends(get_current_user_optional)) -> User:
-    """Parser controls run jobs and fetch remote content, so only administrators may use them."""
-    if not current_user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Требуется авторизация",
-        )
-    role_name = current_user.role.name if current_user.role else "guest"
-    if role_name != "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Требуются права администратора",
-        )
-    return current_user
+_verify_parser_access = require_admin
 
 
 # --- Schemas ---

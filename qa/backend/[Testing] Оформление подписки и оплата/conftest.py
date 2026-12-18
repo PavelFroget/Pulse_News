@@ -2,20 +2,20 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-from secrets import token_urlsafe
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 os.environ.update(DATABASE_URL=f"sqlite:///{Path(tempfile.mkdtemp(prefix='premium-qa-'), 'test.db').as_posix()}",
-                  SEED_ON_START="false", ENABLE_SCHEDULER="false", DEMO_MODE="true",
-                  SECRET_KEY=token_urlsafe(32))
+                  SEED_ON_START="false", ENABLE_SCHEDULER="false",
+                  API_RATE_LIMIT_ENABLED="false",
+                  SECRET_KEY="premium-tests-secret-at-least-32-characters")
 
 import pytest
 from fastapi.testclient import TestClient
 from backend.main import app
 from backend.db.database import Base, SessionLocal, engine
-from backend.db.seed import seed_database
+from backend.db.seed import seed_database, seed_dev_accounts
 from backend.db.models import User, Role, News, Payment, Subscription
 
 
@@ -24,6 +24,7 @@ def client():
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
         seed_database(db)
+        seed_dev_accounts(db)
     with TestClient(app) as api:
         yield api
 

@@ -122,7 +122,7 @@ class DeployCliTests(unittest.TestCase):
         "scalingPolicy": {"zoneInstancesLimit": "2"},
         "logOptions": {"folderId": "folder"},
         "imageSpec": {"imageUrl": "cr.yandex/registry/backend@sha256:" + "b" * 64,
-                      "environment": {"DEMO_MODE": "false", "CORS_ORIGINS": ""}},
+                      "environment": {"CORS_ORIGINS": "", "REQUIRE_POSTGRES": "true"}},
         "secrets": [{"id": "secret", "versionId": "version", "key": "DATABASE_URL",
                      "environmentVariable": "DATABASE_URL"}],
     }
@@ -134,7 +134,7 @@ class DeployCliTests(unittest.TestCase):
         args = run.call_args.args[0]
         self.assertEqual(args[args.index("--memory") + 1], "1024MB")
         self.assertIn("id=secret,version-id=version,key=DATABASE_URL,environment-variable=DATABASE_URL", args)
-        self.assertIn("DEMO_MODE=false", args)
+        self.assertIn("REQUIRE_POSTGRES=true", args)
         self.assertIn("CORS_ORIGINS=", args)
         self.assertEqual(run.call_args.kwargs["env"]["YC_IAM_TOKEN"], "token")
 

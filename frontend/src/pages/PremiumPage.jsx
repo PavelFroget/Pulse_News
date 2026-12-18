@@ -285,13 +285,13 @@ function Extras({ plans = LOCAL_PLANS }) {
   )
 }
 
-function ActiveSubscription({ subscription, plans, onCancel }) {
+function ActiveSubscription({ subscription, plans, onCancel, user }) {
   const [cancelError, setCancelError] = useState('')
   const [canceling, setCanceling] = useState(false)
   async function cancel() {
     setCanceling(true)
     try {
-      onCancel(await cancelSubscription())
+      onCancel(await cancelSubscription(user))
     } catch (err) {
       setCancelError(err.message)
     } finally {
@@ -650,7 +650,7 @@ export default function PremiumPage() {
   }
 
   if (isActive) {
-    return <ActiveSubscription subscription={subscription} plans={plans} onCancel={setSubscription} />
+    return <ActiveSubscription subscription={subscription} plans={plans} onCancel={setSubscription} user={user} />
   }
 
   const heroPlan = selectedPlanId === 'free' ? getPlan('monthly', plans) : selectedPlan
