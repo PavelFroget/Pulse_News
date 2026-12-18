@@ -178,7 +178,7 @@
 
   /* ---------- nav ---------- */
   .nav-link {
-    @apply border border-transparent px-2.5 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-fog transition hover:border-line2 hover:bg-panel2 hover:text-acid;
+    @apply inline-flex h-9 items-center gap-1.5 whitespace-nowrap border border-transparent px-2.5 font-mono text-[11px] font-semibold uppercase leading-none tracking-[0.14em] text-fog transition hover:border-line2 hover:bg-panel2 hover:text-acid;
     border-radius: 0;
   }
   .nav-link-active {
