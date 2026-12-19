@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node ../qa/frontend/test_refresh_rotation.mjs"
+    "test": "node ../qa/frontend/test_refresh_rotation.mjs && node ../qa/frontend/test_live_sync.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",
