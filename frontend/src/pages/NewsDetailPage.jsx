@@ -15,6 +15,7 @@ import {
 } from '../components/Icons'
 import { useAuth } from '../context/AuthContext'
 import { api, formatDate, plural, timeAgo } from '../lib/api'
+import { announceBookmarkChange, subscribeLiveChanges } from '../lib/liveSync'
 
 function readingTime(content) {
   const words = (content || '').split(/\s+/).filter(Boolean).length
@@ -59,19 +60,30 @@ export default function NewsDetailPage() {
 
   useEffect(() => () => { document.title = 'PulseNews — агрегатор новостей' }, [])
 
+  useEffect(
+    () =>
+      subscribeLiveChanges((change) => {
+        if (change.type === 'bookmark' && change.newsId === Number(id)) {
+          setBookmarked(Boolean(change.bookmarked))
+        }
+      }),
+    [id],
+  )
+
   const toggleBookmark = async () => {
     if (!user) {
       navigate(`/auth?next=${encodeURIComponent(location.pathname)}`)
       return
     }
     try {
+      const nextBookmarked = !bookmarked
       if (bookmarked) {
         await api(`/bookmarks/${news.id}`, { method: 'DELETE' })
-        setBookmarked(false)
       } else {
         await api('/bookmarks', { method: 'POST', body: { news_id: news.id } })
-        setBookmarked(true)
       }
+      setBookmarked(nextBookmarked)
+      announceBookmarkChange(news.id, nextBookmarked)
     } catch (err) {
       setError(err.message)
     }

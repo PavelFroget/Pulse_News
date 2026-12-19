@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import EmptyState from '../components/EmptyState'
 import FilterBar from '../components/FilterBar'
@@ -7,6 +7,8 @@ import NewsCard from '../components/NewsCard'
 import { ArrowRight, Pulse, Sparkles } from '../components/Icons'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
+import { subscribeLiveChanges } from '../lib/liveSync'
+import { useAutoRefresh } from '../lib/useAutoRefresh'
 
 const TABS = [
   { id: 'all', label: 'Все новости', sort: 'recent', icon: Pulse },
@@ -27,6 +29,18 @@ function readFilters(search) {
     date_to: params.get('date_to') || undefined,
     date_preset: params.get('date_preset') || undefined,
   }
+}
+
+function buildNewsQuery(filters, pageNumber, sortBy) {
+  const params = new URLSearchParams({
+    page: String(pageNumber),
+    limit: '13',
+    sort_by: sortBy,
+  })
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value && key !== 'date_preset') params.set(key, value)
+  })
+  return params.toString()
 }
 
 function HeroMarquee() {
@@ -66,6 +80,12 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
+  const liveStateRef = useRef({ filters, sortBy, page })
+  const liveAbortRef = useRef(null)
+
+  useEffect(() => {
+    liveStateRef.current = { filters, sortBy, page }
+  }, [filters, page, sortBy])
 
   useEffect(() => {
     setFilters((prev) => {
@@ -99,22 +119,42 @@ export default function HomePage() {
 
   const filterKey = useMemo(() => JSON.stringify(filters), [filters])
 
-  useEffect(() => {
+  const refreshFeed = useCallback(() => {
+    const snapshot = liveStateRef.current
+    const snapshotFilterKey = JSON.stringify(snapshot.filters)
+    liveAbortRef.current?.abort()
     const controller = new AbortController()
-    const params = new URLSearchParams({
-      page: String(page),
-      limit: '13',
-      sort_by: sortBy,
-    })
-    Object.entries(filters).forEach(([key, value]) => {
-      if (value && key !== 'date_preset') params.set(key, value)
-    })
+    liveAbortRef.current = controller
+    api(`/news?${buildNewsQuery(snapshot.filters, 1, snapshot.sortBy)}`, { signal: controller.signal })
+      .then((data) => {
+        if (controller.signal.aborted) return
+        const latest = liveStateRef.current
+        if (latest.sortBy !== snapshot.sortBy || JSON.stringify(latest.filters) !== snapshotFilterKey) return
+        setItems((prev) => {
+          if (latest.page === 1) return data.items
+          const freshById = new Map(data.items.map((item) => [item.id, item]))
+          const existingIds = new Set(prev.map((item) => item.id))
+          const added = data.items.filter((item) => !existingIds.has(item.id))
+          const updated = prev.map((item) => freshById.get(item.id) || item)
+          return [...added, ...updated]
+        })
+        setTotal(data.total)
+        setTotalPages(data.total_pages)
+      })
+      .catch(() => {
+        // Background refresh errors keep the current feed; the next tick retries.
+      })
+  }, [])
+
+  useEffect(() => {
+    liveAbortRef.current?.abort()
+    const controller = new AbortController()
 
     if (page === 1) setLoading(true)
     else setLoadingMore(true)
     setError('')
 
-    api(`/news?${params.toString()}`, { signal: controller.signal })
+    api(`/news?${buildNewsQuery(filters, page, sortBy)}`, { signal: controller.signal })
       .then((data) => {
         setItems((prev) => (page === 1 ? data.items : [...prev, ...data.items]))
         setTotal(data.total)
@@ -130,6 +170,16 @@ export default function HomePage() {
 
     return () => controller.abort()
   }, [filterKey, page, sortBy, reloadKey])
+
+  useEffect(
+    () =>
+      subscribeLiveChanges((change) => {
+        if (change.type === 'news') refreshFeed()
+      }),
+    [refreshFeed],
+  )
+
+  useAutoRefresh(refreshFeed)
 
   const updateFilters = useCallback((next) => {
     setFilters(next)

@@ -14,6 +14,7 @@ import {
   UserIcon,
 } from '../components/Icons'
 import { api, formatDate } from '../lib/api'
+import { announceNewsChange } from '../lib/liveSync'
 
 const roleLabels = { user: 'Пользователь', premium: 'Premium', admin: 'Администратор' }
 
@@ -160,6 +161,7 @@ export default function AdminPage() {
     try {
       const result = await api(`/sources/${source.id}/parse`, { method: 'POST' })
       notify(result.error ? `Ошибка: ${result.error}` : `${source.name}: получено ${result.fetched}, новых ${result.created}`)
+      if (result.created > 0) announceNewsChange()
       await load()
     } catch (err) {
       setError(err.message)
@@ -173,6 +175,7 @@ export default function AdminPage() {
     try {
       const result = await api('/admin/parse', { method: 'POST' })
       notify(`Обработано источников: ${result.sources_processed}, новых материалов: ${result.created}`)
+      if (result.created > 0) announceNewsChange()
       await load()
     } catch (err) {
       setError(err.message)
@@ -187,6 +190,7 @@ export default function AdminPage() {
     try {
       await api(`/sources/${source.id}?cascade=true`, { method: 'DELETE' })
       notify(`Источник «${source.name}» и его материалы успешно удалены`)
+      announceNewsChange()
       await load()
     } catch (err) {
       setError(err.message)

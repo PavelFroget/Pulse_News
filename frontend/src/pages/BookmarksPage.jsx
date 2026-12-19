@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import EmptyState from '../components/EmptyState'
 import NewsCard from '../components/NewsCard'
@@ -7,6 +7,8 @@ import { Bookmark, Download, Sparkles } from '../components/Icons'
 import { useAuth } from '../context/AuthContext'
 import { fetchMySubscription } from '../api/subscriptions'
 import { api, downloadFile, plural } from '../lib/api'
+import { subscribeLiveChanges } from '../lib/liveSync'
+import { useAutoRefresh } from '../lib/useAutoRefresh'
 
 export default function BookmarksPage() {
   const { user, hasRole } = useAuth()
@@ -15,6 +17,9 @@ export default function BookmarksPage() {
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState('')
   const [subscription, setSubscription] = useState(null)
+  const mountedRef = useRef(false)
+  const inFlightRef = useRef(false)
+  const pendingRef = useRef(false)
   const canExport = hasRole('admin') || (subscription?.user_id === user?.id &&
     ['active', 'canceled'].includes(subscription?.status))
 
@@ -26,15 +31,52 @@ export default function BookmarksPage() {
     return () => { current = false }
   }, [user])
 
-  const load = () => {
-    setLoading(true)
+  const load = useCallback(function loadBookmarks(options = {}) {
+    const silent = Boolean(options.silent)
+    if (inFlightRef.current) {
+      pendingRef.current = true
+      return
+    }
+    inFlightRef.current = true
+    if (!silent) setLoading(true)
     api('/bookmarks')
-      .then(setItems)
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false))
-  }
+      .then((data) => {
+        if (!mountedRef.current) return
+        setItems(data)
+        setError('')
+      })
+      .catch((err) => {
+        if (mountedRef.current && !silent) setError(err.message)
+      })
+      .finally(() => {
+        inFlightRef.current = false
+        if (!mountedRef.current) return
+        setLoading(false)
+        if (pendingRef.current) {
+          pendingRef.current = false
+          loadBookmarks({ silent: true })
+        }
+      })
+  }, [])
 
-  useEffect(load, [])
+  useEffect(() => {
+    mountedRef.current = true
+    load()
+    return () => {
+      mountedRef.current = false
+      pendingRef.current = false
+    }
+  }, [load])
+
+  useEffect(
+    () =>
+      subscribeLiveChanges((change) => {
+        if (change.type === 'bookmark' || change.type === 'news') load({ silent: true })
+      }),
+    [load],
+  )
+
+  useAutoRefresh(() => load({ silent: true }))
 
   const exportAs = async (format) => {
     setExporting(format)
@@ -114,7 +156,7 @@ export default function BookmarksPage() {
         ) : (
           <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
             {items.map((bookmark) => (
-              <NewsCard key={bookmark.id} news={bookmark.news} onChange={load} />
+              <NewsCard key={bookmark.id} news={bookmark.news} onChange={() => load({ silent: true })} />
             ))}
           </div>
         )}

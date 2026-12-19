@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { api, timeAgo } from '../lib/api'
+import { announceBookmarkChange, subscribeLiveChanges } from '../lib/liveSync'
 import { Bookmark, Eye, Share } from './Icons'
 import ShareModal from './ShareModal'
 
@@ -36,6 +37,20 @@ export default function NewsCard({ news, featured = false, onChange }) {
   const [error, setError] = useState('')
   const [imgError, setImgError] = useState(false)
 
+  useEffect(() => {
+    setBookmarked(Boolean(news.is_bookmarked))
+  }, [news.id, news.is_bookmarked])
+
+  useEffect(
+    () =>
+      subscribeLiveChanges((change) => {
+        if (change.type === 'bookmark' && change.newsId === news.id) {
+          setBookmarked(Boolean(change.bookmarked))
+        }
+      }),
+    [news.id],
+  )
+
   const toggleBookmark = async (event) => {
     event.preventDefault()
     event.stopPropagation()
@@ -46,13 +61,14 @@ export default function NewsCard({ news, featured = false, onChange }) {
     setBusy(true)
     setError('')
     try {
+      const nextBookmarked = !bookmarked
       if (bookmarked) {
         await api(`/bookmarks/${news.id}`, { method: 'DELETE' })
-        setBookmarked(false)
       } else {
         await api('/bookmarks', { method: 'POST', body: { news_id: news.id } })
-        setBookmarked(true)
       }
+      setBookmarked(nextBookmarked)
+      announceBookmarkChange(news.id, nextBookmarked)
       onChange?.()
     } catch (err) {
       setError(err.message)
