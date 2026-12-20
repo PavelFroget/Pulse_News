@@ -287,33 +287,6 @@ class SourceOut(ORMModel, SourceBase):
 
 
 # ---------------- News ----------------
-class NewsBase(BaseModel):
-    title: str
-    content: Optional[str] = None
-    snippet: Optional[str] = None
-    image_url: Optional[str] = None
-    original_url: str
-    source_id: int
-    category_id: Optional[int] = None
-    region_id: Optional[int] = None
-    language_code: str = "ru"
-    published_at: Optional[datetime] = None
-    is_explicit: bool = False
-    clickbait_score: float = 0.0
-
-
-class NewsCreate(NewsBase):
-    title: str = Field(min_length=1, max_length=500)
-    original_url: str = Field(min_length=1, max_length=1000)
-    snippet: Optional[str] = Field(None, max_length=600)
-    image_url: Optional[str] = Field(None, max_length=1000)
-    language_code: str = Field("ru", min_length=1, max_length=10)
-    source_id: DatabaseId
-    category_id: Optional[DatabaseId] = None
-    region_id: Optional[DatabaseId] = None
-    tag_ids: List[DatabaseId] = Field(default_factory=list)
-
-
 class TelegramEntity(BaseModel):
     type: str
     offset: int

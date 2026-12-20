@@ -86,3 +86,14 @@ def test_ml_analyze(client, user_headers):
     assert data["language"] == "ru"
     assert data["category"] in {"Технологии", "Наука", "Общество"}
     assert isinstance(data["tags"], list)
+
+
+def test_news_cannot_be_created_manually(client, admin_headers):
+    from backend.main import app
+
+    schema = app.openapi()
+    assert "post" not in schema["paths"]["/api/news"]
+    assert "NewsCreate" not in schema["components"]["schemas"]
+    assert client.post("/api/news", headers=admin_headers, json={}).status_code == 405
+    assert client.post("/api/news", json={}).status_code == 405
+    assert client.get("/api/news").status_code == 200
