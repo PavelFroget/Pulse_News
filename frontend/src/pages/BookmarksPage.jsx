@@ -84,7 +84,9 @@ export default function BookmarksPage() {
     try {
       await downloadFile(`/bookmarks/export?format=${format}`, `bookmarks.${format}`)
     } catch (err) {
-      setError(err.message)
+      setError(err.status === 403
+        ? '403 Forbidden — экспорт закладок доступен только с подпиской Premium.'
+        : err.message)
     } finally {
       setExporting('')
     }
@@ -108,20 +110,12 @@ export default function BookmarksPage() {
         description={`${items.length} ${plural(items.length, 'материал', 'материала', 'материалов')} сохранено. Закладки синхронизируются между устройствами.`}
         actions={
           <div className="flex flex-wrap gap-3 sm:mt-4">
-            {canExport ? (
-              <>
-                <button type="button" onClick={() => exportAs('csv')} disabled={Boolean(exporting) || items.length === 0} className="btn-secondary btn-sm text-base tracking-normal">
-                  <Download className="h-4 w-4" /> {exporting === 'csv' ? 'Готовим…' : 'CSV'}
-                </button>
-                <button type="button" onClick={() => exportAs('json')} disabled={Boolean(exporting) || items.length === 0} className="btn-secondary btn-sm text-base tracking-normal">
-                  <Download className="h-4 w-4" /> {exporting === 'json' ? 'Готовим…' : 'JSON'}
-                </button>
-              </>
-            ) : (
-              <Link to="/profile" className="btn-secondary btn-sm text-base tracking-normal">
-                <Sparkles className="h-4 w-4 text-acid" /> Экспорт на Premium
-              </Link>
-            )}
+            <button type="button" onClick={() => exportAs('csv')} disabled={Boolean(exporting) || loading || (canExport && items.length === 0)} className="btn-secondary btn-sm text-base tracking-normal">
+              <Download className="h-4 w-4" /> {exporting === 'csv' ? 'Готовим…' : 'CSV'}
+            </button>
+            <button type="button" onClick={() => exportAs('json')} disabled={Boolean(exporting) || loading || (canExport && items.length === 0)} className="btn-secondary btn-sm text-base tracking-normal">
+              <Download className="h-4 w-4" /> {exporting === 'json' ? 'Готовим…' : 'JSON'}
+            </button>
           </div>
         }
       />
@@ -130,14 +124,14 @@ export default function BookmarksPage() {
         <div className="mt-5 flex flex-wrap items-center gap-3 border border-acid/40 bg-brand-50 px-4 py-3">
           <Sparkles className="h-5 w-5 shrink-0 text-acid" />
           <span className="flex-1 font-mono text-lg leading-relaxed text-slate-600">
-            экспорт закладок в CSV/JSON доступен на тарифах Premium и Admin.
+            Экспорт закладок в CSV/JSON доступен на тарифе Premium.
           </span>
           <span className="badge-brand">тариф: {user?.role?.name}</span>
         </div>
       )}
 
       {error && (
-        <div className="mt-4 border border-danger/60 bg-rose-50 px-4 py-3 font-mono text-xs text-danger">
+        <div role="alert" className="mt-4 border border-danger/60 bg-rose-50 px-4 py-3 font-mono text-xs text-danger">
           <span className="font-bold">ERR://</span> {error}
         </div>
       )}
