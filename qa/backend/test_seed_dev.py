@@ -112,6 +112,21 @@ def test_seed_dev_script_is_explicit_and_idempotent(tmp_path):
     engine.dispose()
 
 
+def test_seed_database_after_seed_dev_accounts_creates_catalog_and_news():
+    from backend.db.models import News, Source
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(bind=engine)
+    Session = sessionmaker(bind=engine)
+    with Session() as db:
+        seed_dev_accounts(db)
+        assert db.query(Source).count() == 0
+        seed_database(db)
+        assert db.query(Source).count() > 0
+        assert db.query(News).count() > 0
+    engine.dispose()
+
+
 def test_seed_db_then_dev_accounts_creates_starter_activity():
     from backend.db.models import Bookmark, SavedFilter, ViewHistory
 

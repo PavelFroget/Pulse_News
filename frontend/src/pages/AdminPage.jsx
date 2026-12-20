@@ -52,20 +52,18 @@ export default function AdminPage() {
     setLoading(true)
     setError('')
     try {
-      const [statsData, sourcesData, usersData, healthData, tagsData, parseData] = await Promise.all([
+      const [statsData, sourcesData, usersData, healthData, tagsData] = await Promise.all([
         api('/admin/stats'),
         api('/sources'),
         api('/admin/users'),
         api('/admin/sources/health'),
         api('/tags'),
-        api('/admin/parse/status').catch(() => null),
       ])
       setStats(statsData)
       setSources(sourcesData)
       setUsers(usersData)
       setHealth(healthData)
       setTags(tagsData)
-      if (parseData) setParseRun(parseData)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -73,8 +71,34 @@ export default function AdminPage() {
     }
   }
 
+  // Source mutations do not touch users or tags; refreshing only the affected
+  // endpoints keeps the page responsive and avoids burning the per-user API quota.
+  const loadSourceData = async () => {
+    try {
+      const [statsData, sourcesData, healthData] = await Promise.all([
+        api('/admin/stats'),
+        api('/sources'),
+        api('/admin/sources/health'),
+      ])
+      setStats(statsData)
+      setSources(sourcesData)
+      setHealth(healthData)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
   useEffect(() => {
     load()
+    let cancelled = false
+    api('/admin/parse/status')
+      .then((data) => {
+        if (!cancelled && data) setParseRun(data)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   const notify = (text) => {
@@ -174,7 +198,7 @@ export default function AdminPage() {
       })
       setSourceForm({ name: '', url: '', type: 'web', parse_frequency: 60, legal_consent_flag: true })
       notify('Источник добавлен')
-      await load()
+      await loadSourceData()
     } catch (err) {
       setError(err.message)
     } finally {
@@ -190,7 +214,7 @@ export default function AdminPage() {
         body: { status: source.status === 'active' ? 'paused' : 'active' },
       })
       notify(source.status === 'active' ? 'Источник поставлен на паузу' : 'Источник активирован')
-      await load()
+      await loadSourceData()
     } catch (err) {
       setError(err.message)
     } finally {
@@ -208,7 +232,7 @@ export default function AdminPage() {
       else if (result.skipped) notify(`${source.name}: ${result.reason || 'пропущен'}`)
       else notify(`${source.name}: получено ${result.fetched}, новых ${result.created}`)
       if (result.created > 0) announceNewsChange()
-      await load()
+      await loadSourceData()
     } catch (err) {
       setError(err.message)
     } finally {
@@ -250,13 +274,13 @@ export default function AdminPage() {
       setHealth((prev) => prev.filter((item) => item.id !== source.id))
       notify(`Источник «${source.name}» и его материалы успешно удалены`)
       announceNewsChange()
-      await load()
+      await loadSourceData()
     } catch (err) {
       if (err.status === 404) {
         setSources((prev) => prev.filter((item) => item.id !== source.id))
         setHealth((prev) => prev.filter((item) => item.id !== source.id))
         notify(`Источник «${source.name}» уже удалён`)
-        await load()
+        await loadSourceData()
       } else {
         setError(err.message)
       }

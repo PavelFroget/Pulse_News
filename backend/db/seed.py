@@ -611,8 +611,11 @@ def seed_database(db: Session) -> dict:
     seed_plans(db)
     # Seed catalogues/demo news only into a fresh database. Existing installs may
     # have deleted sources or news on purpose; startup seeding must not restore them.
+    # dev/seed_dev.py creates accounts/roles/plans before app startup, so users are
+    # not a fresh-DB signal; catalogue content is.
     already_initialized = any(
-        db.query(model.id).first() is not None for model in (Source, News, User)
+        db.query(model.id).first() is not None
+        for model in (Source, News, Category, Tag, Region)
     )
     if not already_initialized:
         refs = _seed_catalog(db)
