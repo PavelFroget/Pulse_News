@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from backend.app.config import settings
 from backend.db.database import SessionLocal
 from backend.db.models import ParseRun, Source
-from backend.db.session import DatabaseUnavailable
+from backend.db.session import DatabaseUnavailable, is_unavailable
 from backend.parsers.runner import parse_source
 
 logger = logging.getLogger("pulsenews.parse_runs")
@@ -241,37 +241,74 @@ def _execute_run(run_id: int, include_telegram: bool) -> None:
                 })
                 continue
 
+            source_name = source.name
+            source_type = source.type
             run = track_db.get(ParseRun, run_id)
             if run is None:
                 return
-            run.current_source = source.name
+            run.current_source = source_name
             run.updated_at = datetime.utcnow()
             track_db.commit()
 
-            try:
-                result = parse_source(parse_db, source, allow_telegram=include_telegram)
-                parse_db.commit()
-            except (DatabaseUnavailable, SQLAlchemyError) as exc:
-                parse_db.rollback()
-                fatal_error = f"Ошибка базы данных: {exc}"
-                logger.exception("Parse run %s stopped by database error", run_id)
-                break
-            except Exception as exc:  # error isolation per source
-                parse_db.rollback()
-                logger.exception("Parse run %s: source #%s failed", run_id, source_id)
-                result = {
-                    "source_id": source_id,
-                    "source": source.name,
-                    "type": source.type,
-                    "error": str(exc),
-                    "fetched": 0,
-                    "created": 0,
-                    "duplicates": 0,
-                    "deleted": 0,
-                    "items": [],
-                }
+            # Release the pooled connection before network I/O. The source object keeps
+            # its loaded attributes because SessionLocal uses expire_on_commit=False.
+            parse_db.commit()
 
-            _record_source_result(track_db, run_id, result)
+            result = None
+            for attempt in range(2):
+                try:
+                    result = parse_source(parse_db, source, allow_telegram=include_telegram)
+                    parse_db.commit()
+                    break
+                except (DatabaseUnavailable, SQLAlchemyError) as exc:
+                    parse_db.rollback()
+                    if attempt == 0 and is_unavailable(exc):
+                        logger.warning(
+                            "Parse run %s: source #%s lost its database connection (%s); retrying",
+                            run_id, source_id, type(exc).__name__,
+                        )
+                        parse_db.close()
+                        parse_db = SessionLocal()
+                        parse_db.expire_all()
+                        source = parse_db.get(Source, source_id)
+                        if source is None or source.status not in ("active", "error"):
+                            result = {
+                                "source_id": source_id,
+                                "source": source.name if source is not None else None,
+                                "skipped": True,
+                                "reason": "Источник удалён или остановлен",
+                                "fetched": 0,
+                                "created": 0,
+                                "duplicates": 0,
+                                "deleted": 0,
+                                "error": None,
+                            }
+                            break
+                        parse_db.commit()
+                        continue
+                    fatal_error = f"Ошибка базы данных: {exc}"
+                    logger.exception("Parse run %s stopped by database error", run_id)
+                    break
+                except Exception as exc:  # error isolation per source
+                    parse_db.rollback()
+                    logger.exception("Parse run %s: source #%s failed", run_id, source_id)
+                    result = {
+                        "source_id": source_id,
+                        "source": source_name,
+                        "type": source_type,
+                        "error": str(exc),
+                        "fetched": 0,
+                        "created": 0,
+                        "duplicates": 0,
+                        "deleted": 0,
+                        "items": [],
+                    }
+                    break
+
+            if fatal_error:
+                break
+            if result is not None:
+                _record_source_result(track_db, run_id, result)
 
         _finish_run(run_id, status="failed" if fatal_error else "completed", error=fatal_error)
     except Exception as exc:  # pragma: no cover - last-resort status update

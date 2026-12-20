@@ -3,6 +3,7 @@ from datetime import datetime
 
 import pytest
 from sqlalchemy import create_engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
 from backend.app.config import settings
@@ -257,6 +258,108 @@ def test_admin_parse_runs_in_background_with_persisted_status(client, admin_head
         assert status_payload["duplicates"] == expected
         assert status_payload["errors"] == 0
         assert len(processed) == expected
+    finally:
+        with SessionLocal() as db:
+            db.query(ParseRun).delete()
+            db.commit()
+
+
+def test_admin_parse_releases_db_transaction_before_source_fetch(
+    client, admin_headers, monkeypatch
+):
+    states = []
+
+    def fake_parse(db, source, allow_telegram=False):
+        states.append(db.in_transaction())
+        return {
+            "source_id": source.id,
+            "source": source.name,
+            "type": source.type,
+            "fetched": 0,
+            "created": 0,
+            "duplicates": 0,
+            "deleted": 0,
+            "items": [],
+        }
+
+    monkeypatch.setattr(parse_runs, "parse_source", fake_parse)
+    try:
+        response = client.post("/api/admin/parse", headers=admin_headers)
+        assert response.status_code == 200, response.text
+        run_id = response.json()["run_id"]
+        deadline = time.time() + 5
+        status_payload = None
+        while time.time() < deadline:
+            status_payload = client.get("/api/admin/parse/status", headers=admin_headers).json()
+            if status_payload["run_id"] == run_id and not status_payload["running"]:
+                break
+            time.sleep(0.05)
+        else:
+            pytest.fail("background parse run did not finish in time")
+
+        assert status_payload["status"] == "completed"
+        assert states and not any(states)
+    finally:
+        with SessionLocal() as db:
+            db.query(ParseRun).delete()
+            db.commit()
+
+
+def test_background_parse_retries_source_after_lost_db_connection(
+    client, admin_headers, monkeypatch
+):
+    attempts = []
+    first_failure = {"raised": False}
+
+    def fake_parse(db, source, allow_telegram=False):
+        attempts.append(source.id)
+        if not first_failure["raised"]:
+            first_failure["raised"] = True
+            raise OperationalError(
+                "SAVEPOINT sa_savepoint_1",
+                {},
+                Exception("SSL SYSCALL error: EOF detected"),
+                connection_invalidated=True,
+            )
+        return {
+            "source_id": source.id,
+            "source": source.name,
+            "type": source.type,
+            "fetched": 1,
+            "created": 0,
+            "duplicates": 1,
+            "deleted": 0,
+            "items": [],
+        }
+
+    monkeypatch.setattr(parse_runs, "parse_source", fake_parse)
+    with SessionLocal() as db:
+        expected = db.query(Source).filter(
+            Source.status.in_(("active", "error")), Source.type != "telegram"
+        ).count()
+
+    try:
+        response = client.post("/api/admin/parse", headers=admin_headers)
+        assert response.status_code == 200, response.text
+        run_id = response.json()["run_id"]
+        deadline = time.time() + 5
+        status_payload = None
+        while time.time() < deadline:
+            status_payload = client.get(
+                "/api/admin/parse/status", headers=admin_headers
+            ).json()
+            if status_payload["run_id"] == run_id and not status_payload["running"]:
+                break
+            time.sleep(0.05)
+        else:
+            pytest.fail("background parse run did not finish in time")
+
+        assert status_payload["status"] == "completed"
+        assert status_payload["processed_sources"] == expected
+        assert status_payload["duplicates"] == expected
+        assert status_payload["errors"] == 0
+        assert len(attempts) == expected + 1
+        assert attempts[0] == attempts[1]
     finally:
         with SessionLocal() as db:
             db.query(ParseRun).delete()
