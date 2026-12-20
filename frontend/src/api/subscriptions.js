@@ -4,13 +4,20 @@ const PENDING_CHECKOUT_KEY = 'pn_premium_checkout'
 const REQUEST_TIMEOUT = 12_000
 
 const PREMIUM_FEATURES = [
-  'Более глубокий и расширенный поиск по фильтрам',
+  '50 ИИ-саммари в день',
   'Рекомендации без ограничений',
-  'Эксклюзивные подборки и дайджесты',
   'Отсутствие рекламы',
   'Экспорт закладок в CSV и JSON',
   'Приоритетная поддержка',
 ]
+
+// Existing catalogs may still contain obsolete benefits or unreadable seed data.
+function visibleBenefits(features, fallback) {
+  if (!Array.isArray(features)) return fallback
+  const visible = features.filter((text) =>
+    typeof text === 'string' && !/\?{3}|поиск.*фильтр|эксклюзивные подборки|ручные дайджесты/i.test(text))
+  return visible.length ? visible : fallback
+}
 
 const FREE_FEATURES = [
   'Базовая лента новостей',
@@ -73,14 +80,11 @@ export const LOCAL_PLANS = [
 ]
 
 export const COMPARISON_ROWS = [
-  { id: 'feed', label: 'Персональная лента', free: 'Базовая', premium: 'Расширенная' },
-  { id: 'search', label: 'Поиск по фильтрам', free: 'Стандартный', premium: 'Глубокий, без оговорок' },
   { id: 'recommendations', label: 'Рекомендации', free: 'Ограниченно', premium: 'Без ограничений' },
-  { id: 'collections', label: 'Эксклюзивные подборки', free: false, premium: true },
   { id: 'ads', label: 'Реклама', free: 'Показывается', premium: 'Отключена' },
   { id: 'history', label: 'История чтения', free: '7 дней', premium: 'Без ограничений' },
   { id: 'export', label: 'Экспорт CSV / JSON', free: false, premium: true },
-  { id: 'summary', label: 'ИИ-саммари', free: '5 в день', premium: 'Без лимита' },
+  { id: 'summary', label: 'ИИ-саммари', free: '5 в день', premium: '50 в день' },
   { id: 'support', label: 'Поддержка', free: 'Стандартная', premium: 'Приоритетная' },
 ]
 
@@ -201,7 +205,7 @@ function normalizeRemoteSubscription(remote, { user = null, quotedPlan = null, p
     started_at: remote.started_at || null,
     expires_at: remote.expires_at || null,
     auto_renew: remote.auto_renew === true,
-    features,
+    features: visibleBenefits(features, plan.features),
     source: 'api',
   })
 }
@@ -225,7 +229,7 @@ export async function fetchPlans() {
     return {
       ...plan,
       name: item.name || plan.name,
-      features: Array.isArray(item.features) ? item.features : plan.features,
+      features: visibleBenefits(item.features, plan.features),
       price: { month, year: month * 12 },
     }
   })

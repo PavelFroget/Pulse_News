@@ -599,7 +599,7 @@ def seed_plans(db: Session):
             try:
                 with db.begin_nested():
                     db.add(Plan(id=code, name=name, price=price, currency="RUB", period=period,
-                                features=["??????? ????????", "50 ??-??????? ? ????"]))
+                                features=["Без рекламы", "50 ИИ-саммари в день"]))
             except IntegrityError:
                 if not db.get(Plan, code):
                     raise
