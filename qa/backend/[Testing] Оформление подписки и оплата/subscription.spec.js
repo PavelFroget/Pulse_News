@@ -28,13 +28,18 @@ test('гость → вход Premium → возврат в избранное �
   expect(data[0]).toHaveProperty('title')
 })
 
-test('обычный пользователь видит предложение Premium без кнопок экспорта', async ({ page }) => {
+test('Free получает 403 при экспорте CSV и JSON и остаётся в избранном', async ({ page }) => {
   await page.goto('/auth?next=%2Fbookmarks')
   await login(page, USER)
   await expect(page).toHaveURL(/\/bookmarks$/)
-  await expect(page.getByRole('link', { name: 'Экспорт на Premium' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'JSON', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'CSV', exact: true })).toHaveCount(0)
+  await expect(page.getByText('Экспорт закладок в CSV/JSON доступен на тарифе Premium.', { exact: true })).toBeVisible()
+  for (const format of ['csv', 'json']) {
+    const responsePromise = page.waitForResponse(`**/api/bookmarks/export?format=${format}`)
+    await page.getByRole('button', { name: format.toUpperCase(), exact: true }).click()
+    expect((await responsePromise).status()).toBe(403)
+    await expect(page.getByRole('alert')).toContainText('403 Forbidden')
+    await expect(page).toHaveURL(/\/bookmarks$/)
+  }
   const storage = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage)))
   expect(Object.keys(storage).some((key) => /token|access|refresh/i.test(key))).toBe(false)
 
