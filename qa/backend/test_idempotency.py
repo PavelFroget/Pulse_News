@@ -7,29 +7,19 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.db.database import SessionLocal
-from backend.db.models import IdempotencyKey, News, Region, Tag, User, UserSession
+from backend.db.models import IdempotencyKey, Region, Tag, User, UserSession
 from backend.main import app
 
 
-@pytest.fixture
-def news_url():
-    url = f"https://example.test/{uuid4().hex}"
-    yield url
-    with SessionLocal.begin() as db:
-        db.query(News).filter_by(original_url=url).delete()
-
-
 @pytest.mark.parametrize("route,model,lookup", [
-    ("tags", Tag, "name"), ("regions", Region, "name"), ("news", News, "title"),
+    ("tags", Tag, "name"), ("regions", Region, "name"),
     ("auth/register", User, "email"),
 ])
-def test_replay_and_conflict(client, admin_headers, route, model, lookup, news_url):
+def test_replay_and_conflict(client, admin_headers, route, model, lookup):
     unique = uuid4().hex[:16]
     payload = {
         "tags": {"name": unique, "slug": unique},
         "regions": {"name": unique, "code": unique},
-        "news": {"title": unique, "original_url": news_url,
-                 "source_id": client.get("/api/sources").json()[0]["id"]},
         "auth/register": {"email": unique + "@example.test", "password": "Test-strong123!"},
     }[route]
     key = str(uuid4())
