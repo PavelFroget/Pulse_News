@@ -90,6 +90,17 @@ curl http://127.0.0.1:5173/api/health
 
 Подробнее: [TEST_ACCOUNTS.md](TEST_ACCOUNTS.md) (назначение ролей, переопределение паролей через `SEED_*_PASSWORD`, production-предупреждение).
 
+## Пересчёт тегов новостей
+
+После изменения правил тегирования существующие новости можно пересчитать тем же ML-сервисом:
+
+```sh
+python scripts/retag_news.py --dry-run
+python scripts/retag_news.py
+```
+
+Скрипт обновляет только связи новостей с тегами, идемпотентен и использует ту же БД, что и backend (`DATABASE_URL` или `.env`). Для docker-стенда: `docker compose exec backend python /app/scripts/retag_news.py --dry-run`, затем без `--dry-run`.
+
 ---
 
 ## Аутентификация и безопасность

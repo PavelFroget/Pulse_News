@@ -63,6 +63,32 @@ def test_detect_tags():
     assert extract_tags(ai_text) == tags
 
 
+def test_detect_tags_does_not_match_short_tokens_inside_words():
+    texts_without_ai = [
+        "Городские службы и общественные организации координируют работу",
+        "В стране выросло число заявок на социальную ипотеку",
+        "Компания увеличила инвестиции в производство",
+        "Новая модель смартфона вышла в продажу",
+        "В лаборатории создали искусственную кожу для пересадки",
+    ]
+    for text in texts_without_ai:
+        assert "ИИ" not in detect_tags(text), text
+
+
+def test_detect_tags_keeps_ai_detection_precise():
+    ai_texts = [
+        "ИИ-помощник внедрили в школы",
+        "Искусственный интеллект ускорил разработку",
+        "Искусственного интеллекта применяют в медицине",
+        "Большая языковая модель ответила на вопросы",
+        "Машинное обучение применяют в медицине",
+        "Нейросеть распознала дефекты",
+        "Компания представила ChatGPT",
+    ]
+    for text in ai_texts:
+        assert "ИИ" in detect_tags(text), text
+
+
 def test_detect_date_russian_text():
     text = "Сегодня 10 ноября 2026 года в 15:30 в Москве открылась конференция."
     parsed = detect_date(text)
@@ -151,6 +177,19 @@ def test_class_interface_and_aliases():
     assert analysis["published_at"].year == 2026
     assert analysis["published_at"].month == 11
     assert analysis["published_at"].day == 10
+
+
+def test_api_ml_analyze_does_not_tag_common_words_as_ai(client, user_headers):
+    response = client.post(
+        "/api/ml/analyze",
+        headers=user_headers,
+        json={
+            "title": "Городские службы и общественные организации координируют работу",
+            "content": "Компания увеличила инвестиции в производство.",
+        },
+    )
+    assert response.status_code == 200
+    assert "ИИ" not in response.json()["tags"]
 
 
 def test_api_ml_analyze_endpoint(client, user_headers):
