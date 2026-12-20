@@ -261,16 +261,6 @@ OUTROS = {
     "Общество": "Жители могут оставить обратную связь через городской портал и горячую линию.",
 }
 
-CATEGORY_TAGS = {
-    "Технологии": ["ИИ", "Нейросети", "Кибербезопасность", "Гаджеты", "Стартапы"],
-    "Экономика": ["Финансы", "Рынки", "Инвестиции", "Энергетика", "Промышленность"],
-    "Наука": ["Космос", "Медицина", "Климат", "Образование"],
-    "Политика": ["Выборы", "Международные отношения", "Энергетика"],
-    "Спорт": ["Футбол", "Хоккей", "Олимпиада"],
-    "Культура": ["Кино", "Музыка", "Литература"],
-    "Общество": ["Города", "Транспорт", "Образование", "Медицина"],
-}
-
 SOURCE_BY_CATEGORY = {
     "Технологии": ["Хабр", "РБК", "Код Дурова"],
     "Экономика": ["РБК", "Ведомости", "Коммерсантъ"],
@@ -550,10 +540,10 @@ def _seed_news(db: Session, refs: dict) -> None:
             region_name = analysis["region"] if analysis["region"] in refs["regions"] else "Мир"
 
             tag_names = []
-            for tag_name in [*analysis["tags"], *CATEGORY_TAGS[category]]:
+            for tag_name in analysis["tags"]:
                 if tag_name in refs["tags"] and tag_name not in tag_names:
                     tag_names.append(tag_name)
-            tag_names = tag_names[:4]
+            tag_names = tag_names[:5]
 
             published = now - timedelta(
                 days=(index * 5) % 13,

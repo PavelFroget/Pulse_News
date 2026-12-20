@@ -11,6 +11,7 @@ import threading
 import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from backend.app.alerts import emit_alert
@@ -174,7 +175,10 @@ CATEGORY_KEYWORDS: Dict[str, List[str]] = {
 }
 
 TAG_KEYWORDS: Dict[str, List[str]] = {
-    "ИИ": ["ии", "искусственн", "нейросет", "chatgpt", "gpt", "модел", "машинн"],
+    "ИИ": [
+        "ии", "искусственн интеллект", "нейросет", "chatgpt", "gpt", "llm",
+        "машинн обучен", "языков модел",
+    ],
     "Нейросети": ["нейросет", "нейронн", "трансформер", "llm"],
     "Стартапы": ["стартап", "венчур", "основател", "раунд", "инвестор"],
     "Кибербезопасность": ["кибербез", "хакер", "утечк", "взлом", "вирус", "шифрован", "ddo"],
@@ -217,6 +221,25 @@ CLICKBAIT_MARKERS = [
     "шок", "сенсац", "вы не поверите", "просто", "взорв", "скандал", "тайна",
     "все", "никогда", "срочно", "эксклюзив", "раскрыт",
 ]
+
+
+@lru_cache(maxsize=None)
+def _keyword_pattern(keyword: str) -> re.Pattern[str]:
+    """Build a word-aware matcher for a keyword stem or a multi-word phrase.
+
+    Stems match the beginning of a word (so Russian inflections still match),
+    while one/two-letter tokens such as "ии", "ес" or "рф" must be whole words.
+    Words inside multi-word phrases are matched independently as stems.
+    """
+    parts = keyword.split()
+    rendered = []
+    for part in parts:
+        escaped = re.escape(part)
+        if len(part) <= 2:
+            rendered.append(rf"{escaped}(?!\w)")
+        else:
+            rendered.append(rf"{escaped}\w*")
+    return re.compile(r"(?<!\w)" + r"\s+".join(rendered))
 
 
 def detect_language(text: str) -> str:
@@ -273,7 +296,7 @@ def detect_tags(text: str, limit: int = 5) -> List[str]:
             return []
         scored = []
         for tag, keywords in TAG_KEYWORDS.items():
-            score = sum(lower.count(k) for k in keywords)
+            score = sum(len(_keyword_pattern(keyword).findall(lower)) for keyword in keywords)
             if score:
                 scored.append((score, tag))
         scored.sort(key=lambda item: (-item[0], item[1]))
