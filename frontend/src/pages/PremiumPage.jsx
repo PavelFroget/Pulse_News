@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import FeatureCompare from '../components/FeatureCompare'
 import PaymentModal from '../components/PaymentModal'
 import PricingCard from '../components/PricingCard'
-import { Calendar, Check, CheckCircle, Lock, Shield, Sparkles, TrendUp } from '../components/Icons'
+import { Calendar, Check, CheckCircle, Lock, Shield, Sparkles } from '../components/Icons'
 import { useAuth } from '../context/AuthContext'
 import { formatDate } from '../lib/api'
 import {
@@ -25,7 +25,7 @@ import {
 import premiumHero from '../assets/premium-hero.png'
 
 const HERO_FEATURES = [
-  'Более глубокий и расширенный поиск по фильтрам, чтобы читать только то, что нравится, и без оговорок!',
+  '50 ИИ-саммари в день.',
   'Отсутствие рекламы.',
 ]
 
@@ -34,7 +34,7 @@ const FAQ_ITEMS = [
     id: 'what',
     question: 'Что входит в Premium?',
     answer:
-      'Расширенный поиск по фильтрам, рекомендации без ограничений, эксклюзивные подборки, отключение рекламы, безлимитная история чтения, экспорт закладок и приоритетная поддержка.',
+      '50 ИИ-саммари в день, рекомендации без ограничений, отключение рекламы, безлимитная история чтения, экспорт закладок и приоритетная поддержка.',
   },
   {
     id: 'cancel',
@@ -73,11 +73,6 @@ const PREMIUM_BENEFITS = [
     icon: Sparkles,
     title: 'Рекомендации без лимитов',
     text: 'Лента подстраивается под интересы: больше сигнала, меньше информационного шума.',
-  },
-  {
-    icon: TrendUp,
-    title: 'Эксклюзивные подборки',
-    text: 'Ручные дайджесты по темам, регионам и источникам — только для Premium.',
   },
   {
     icon: Shield,
