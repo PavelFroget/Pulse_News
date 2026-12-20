@@ -6,22 +6,21 @@ export default function FilterBar({ catalogs, filters, onChange, onReset, total 
   const [activePanel, setActivePanel] = useState(null) // 'tags' | 'regions' | 'date' | 'languages' | 'sources'
 
   const activeCount = [
+    'category_id',
     'tag_id',
     'region_id',
     'language_code',
     'source_id',
-    'date_preset',
-    'date_from',
-    'date_to',
+
     'query',
-  ].filter((key) => filters[key]).length
+  ].filter((key) => filters[key]).length + Number(Boolean(filters.date_from || filters.date_to))
 
   const set = (key, value) => {
-    onChange({ ...filters, [key]: value || undefined, page: 1 })
+    onChange({ ...filters, [key]: value || undefined })
   }
 
   const setMultiple = (patches) => {
-    onChange({ ...filters, ...patches, page: 1 })
+    onChange({ ...filters, ...patches })
   }
 
   const handleDatePreset = (preset) => {
@@ -116,12 +115,12 @@ export default function FilterBar({ catalogs, filters, onChange, onReset, total 
           type="button"
           onClick={() => togglePanel('date')}
           className={`btn-sm border font-mono transition ${
-            activePanel === 'date' || filters.date_preset || filters.date_from
+            activePanel === 'date' || filters.date_preset || filters.date_from || filters.date_to
               ? 'border-acid bg-acid text-black font-bold'
               : 'border-line2 bg-panel text-fog hover:border-acid hover:text-acid'
           }`}
         >
-          + ДАТА {filters.date_preset || filters.date_from ? '✓' : ''}
+          + ДАТА {filters.date_preset || filters.date_from || filters.date_to ? '✓' : ''}
         </button>
 
         <button
@@ -174,7 +173,17 @@ export default function FilterBar({ catalogs, filters, onChange, onReset, total 
 
       {/* Main Selects Grid (collapsible) */}
       <div className={`${open ? 'block' : 'hidden'} border-b border-line p-4`}>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <label className="block min-w-0">
+            <span className="label">Категория</span>
+            <select className="select h-9 text-xs" value={filters.category_id || ''}
+              onChange={(e) => set('category_id', e.target.value)}>
+              <option value="">Все категории</option>
+              {catalogs.categories.map((category) => (
+                <option key={category.id} value={category.id}>{category.name}</option>
+              ))}
+            </select>
+          </label>
           <label className="block">
             <span className="label">Тег</span>
             <select
@@ -241,7 +250,6 @@ export default function FilterBar({ catalogs, filters, onChange, onReset, total 
         </div>
 
         {/* Date presets panel */}
-        {(activePanel === 'date' || filters.date_preset || filters.date_from) && (
           <div className="mt-3 border-t border-line2/60 pt-3">
             <span className="label mb-2">Период публикации</span>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -257,21 +265,41 @@ export default function FilterBar({ catalogs, filters, onChange, onReset, total 
                   type="button"
                   onClick={() => handleDatePreset(p.id)}
                   className={`chip text-[11px] ${
-                    (filters.date_preset || 'all') === p.id ? 'chip-active' : ''
+                    (filters.date_preset || (filters.date_from || filters.date_to ? 'custom' : 'all')) === p.id ? 'chip-active' : ''
                   }`}
                 >
                   {p.label}
                 </button>
               ))}
             </div>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <label className="min-w-0">
+                <span className="label">Дата с</span>
+                <input type="date" className="input" value={filters.date_preset ? '' : filters.date_from?.slice(0, 10) || ''}
+                  max={filters.date_to?.slice(0, 10)}
+                  onChange={(e) => setMultiple({ date_preset: undefined, date_from: e.target.value || undefined })} />
+              </label>
+              <label className="min-w-0">
+                <span className="label">Дата по</span>
+                <input type="date" className="input" value={filters.date_to?.slice(0, 10) || ''}
+                  min={filters.date_preset ? undefined : filters.date_from?.slice(0, 10)}
+                  onChange={(e) => setMultiple({ date_preset: undefined, date_from: filters.date_preset ? undefined : filters.date_from,
+                    date_to: e.target.value ? e.target.value + 'T23:59:59.999999' : undefined })} />
+              </label>
+            </div>
           </div>
-        )}
       </div>
 
       {/* Active Filters Row (styled as tags for all filters) */}
       {activeCount > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 px-4 py-2.5 bg-panel2/40">
           <span className="tech mr-1">активные:</span>
+          {filters.category_id && (
+            <button type="button" className="chip chip-active text-[11px]" title="Убрать категорию"
+              onClick={() => set('category_id', undefined)}>
+              категория: {catalogs.categories.find((c) => String(c.id) === String(filters.category_id))?.name || filters.category_id} ✕
+            </button>
+          )}
           {filters.tag_id && (
             <span className="chip chip-active inline-flex items-center gap-1.5 text-[11px]">
               #{catalogs.tags.find((t) => String(t.id) === String(filters.tag_id))?.name || 'тег'}
@@ -324,9 +352,9 @@ export default function FilterBar({ catalogs, filters, onChange, onReset, total 
               </button>
             </span>
           )}
-          {(filters.date_preset || filters.date_from) && (
+          {(filters.date_preset || filters.date_from || filters.date_to) && (
             <span className="chip chip-active inline-flex items-center gap-1.5 text-[11px]">
-              период: {filters.date_preset ? { '24h': '24ч', 'today': 'сегодня', '7d': '7 дней', '30d': '30 дней' }[filters.date_preset] || filters.date_preset : 'период'}
+              период: {filters.date_preset ? { '24h': '24ч', 'today': 'сегодня', '7d': '7 дней', '30d': '30 дней' }[filters.date_preset] || filters.date_preset : [filters.date_from?.slice(0, 10), filters.date_to?.slice(0, 10)].filter(Boolean).join(' — ')}
               <button
                 type="button"
                 onClick={() => handleDatePreset('all')}

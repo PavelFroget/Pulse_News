@@ -15,12 +15,13 @@ const TABS = [
   { id: 'recommendations', label: 'Рекомендации', sort: 'recommendations', icon: Sparkles },
 ]
 
-const emptyCatalogs = { regions: [], languages: [], sources: [], tags: [] }
+const emptyCatalogs = { categories: [], regions: [], languages: [], sources: [], tags: [] }
 
 function readFilters(search) {
   const params = new URLSearchParams(search)
   return {
     query: params.get('q') || '',
+    category_id: params.get('category_id') || undefined,
     tag_id: params.get('tag_id') || undefined,
     region_id: params.get('region_id') || undefined,
     language_code: params.get('language_code') || undefined,
@@ -102,6 +103,7 @@ export default function HomePage() {
       api('/languages'),
       api('/sources'),
       api('/tags'),
+      api('/categories'),
     ]).then((results) => {
       if (cancelled) return
       const value = (index) => (results[index].status === 'fulfilled' ? results[index].value : [])
@@ -110,6 +112,7 @@ export default function HomePage() {
         languages: value(1),
         sources: value(2),
         tags: value(3),
+        categories: value(4),
       })
     })
     return () => {
@@ -189,6 +192,7 @@ export default function HomePage() {
   const resetFilters = () => {
     setFilters({
       query: '',
+      category_id: undefined,
       tag_id: undefined,
       region_id: undefined,
       language_code: undefined,
@@ -204,7 +208,7 @@ export default function HomePage() {
   const activeTab = tab
   const hero = items[0]
   const rest = page === 1 ? items.slice(1) : items
-  const recommendationsDisabled = activeTab === 'recommendations' && !user
+  const personalFeed = activeTab === 'recommendations' && Boolean(user)
 
   const stats = [
     { value: total || '———', label: 'материалов' },
@@ -318,12 +322,11 @@ export default function HomePage() {
           </div>
         </div>
 
-        {recommendationsDisabled && (
+        {activeTab === 'recommendations' && !user && (
           <div className="mt-4 flex flex-wrap items-center gap-3 border border-acid/50 bg-brand-50 px-4 py-3">
             <Sparkles className="h-5 w-5 shrink-0 text-acid" />
             <span className="flex-1 font-mono text-xs leading-5 text-slate-600">
-              <span className="font-bold text-acid">AUTH://REQUIRED</span> — персональные рекомендации
-              по любимым тегам доступны после авторизации.
+              Для гостей новости отсортированы по дате публикации, сначала новые. Войдите для персональных рекомендаций.
             </span>
             <Link to="/auth" className="btn-primary btn-sm">Войти</Link>
           </div>
@@ -355,14 +358,14 @@ export default function HomePage() {
             />
           ) : items.length === 0 ? (
             <EmptyState
-              title={activeTab === 'recommendations' ? 'Пока нет новостей по вашим любимым тегам' : 'По этим фильтрам ничего нет'}
+              title={personalFeed ? 'Пока нет новостей по вашим любимым тегам' : 'По этим фильтрам ничего нет'}
               description={
-                activeTab === 'recommendations'
+                personalFeed
                   ? 'Перейдите в личный кабинет и отметьте интересующие темы, чтобы лента подобрала для вас новости.'
                   : 'Попробуйте изменить тег, дату или поисковый запрос.'
               }
               action={
-                activeTab === 'recommendations' ? (
+                personalFeed ? (
                   <Link to="/profile" className="btn-primary">Выбрать любимые теги</Link>
                 ) : (
                   <button type="button" onClick={resetFilters} className="btn-secondary">Сбросить фильтры</button>

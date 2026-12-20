@@ -207,7 +207,9 @@ def get_news_feed(
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
     ttl = settings.FEED_CACHE_TTL_SECONDS
-    cacheable = ttl > 0 and current_user is None and not has_auth_header(request) and filters == DEFAULT_FEED
+    explicit_sort = "sort_by" in request.query_params
+    cacheable = (ttl > 0 and current_user is None and not has_auth_header(request)
+                 and not explicit_sort and filters == DEFAULT_FEED)
     if cacheable and (body := _read_default_feed(request, ttl)) is not None:
         return _cache_hit(body)
 
@@ -253,21 +255,21 @@ def get_news_feed(
 
     if filters.sort_by == "popular":
         q = q.order_by(desc(News.views_count), desc(News.published_at))
-    elif filters.sort_by == "recommendations" and current_user and current_user.preferences:
-        try:
-            fav_tags = json.loads(current_user.preferences.favorite_tags or "[]")
-        except (ValueError, TypeError):
-            fav_tags = []
-        if fav_tags:
-            q = q.filter(News.tags.any(Tag.id.in_(fav_tags))).order_by(desc(News.published_at))
-        else:
-            q = q.order_by(desc(News.published_at))
     else:
-        q = q.order_by(desc(News.published_at))
+        if filters.sort_by == "recommendations" and current_user and current_user.preferences:
+            try:
+                fav_tags = json.loads(current_user.preferences.favorite_tags or "[]")
+            except (ValueError, TypeError):
+                fav_tags = []
+            if fav_tags:
+                q = q.filter(News.tags.any(Tag.id.in_(fav_tags)))
+        q = q.order_by(desc(News.published_at), desc(News.id))
 
     total = q.count()
     items = q.offset((page - 1) * limit).limit(limit).all()
-    items = _diversify(items)
+    # Keep source rotation outside explicitly chronological feeds.
+    if not explicit_sort or filters.sort_by == "popular":
+        items = _diversify(items)
     bookmarked = _bookmarked_ids(db, current_user)
     total_pages = (total + limit - 1) // limit if total else 1
 
