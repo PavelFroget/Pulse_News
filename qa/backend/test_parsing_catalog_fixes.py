@@ -1,4 +1,3 @@
-import time
 from datetime import datetime
 
 import pytest
@@ -210,7 +209,7 @@ def test_source_delete_cascades_all_dependent_rows(admin_client, entity_factory,
         assert db.query(TelegramPostEvent).filter(TelegramPostEvent.news_id == news_id).count() == 0
 
 
-def test_admin_parse_runs_in_background_with_persisted_status(client, admin_headers, monkeypatch):
+def test_admin_parse_advances_with_persisted_status(client, admin_headers, monkeypatch):
     processed = []
 
     def fake_parse(db, source, allow_telegram=False):
@@ -239,29 +238,35 @@ def test_admin_parse_runs_in_background_with_persisted_status(client, admin_head
         assert payload["run_id"] is not None
         assert payload["running"] is True
 
-        run_id = payload["run_id"]
-        deadline = time.time() + 5
-        status_payload = None
-        while time.time() < deadline:
-            status_response = client.get("/api/admin/parse/status", headers=admin_headers)
-            assert status_response.status_code == 200
-            status_payload = status_response.json()
-            if status_payload["run_id"] == run_id and not status_payload["running"]:
-                break
-            time.sleep(0.05)
-        else:
-            pytest.fail("background parse run did not finish in time")
+        # Work is advanced by step requests so it survives serverless freezing.
+        status_response = client.get("/api/admin/parse/status", headers=admin_headers)
+        assert status_response.status_code == 200
+        assert status_response.json()["processed_sources"] == 0
 
-        assert status_payload["status"] == "completed"
-        assert status_payload["processed_sources"] == expected
-        assert status_payload["created"] == expected * 2
-        assert status_payload["duplicates"] == expected
-        assert status_payload["errors"] == 0
+        steps = 0
+        while payload["running"]:
+            step_response = client.post("/api/admin/parse/step", headers=admin_headers)
+            assert step_response.status_code == 200, step_response.text
+            payload = step_response.json()
+            steps += 1
+            assert steps <= expected
+
+        assert payload["status"] == "completed"
+        assert payload["processed_sources"] == expected
+        assert payload["created"] == expected * 2
+        assert payload["duplicates"] == expected
+        assert payload["errors"] == 0
         assert len(processed) == expected
+        assert steps == expected
     finally:
         with SessionLocal() as db:
             db.query(ParseRun).delete()
             db.commit()
+
+
+def test_admin_parse_step_requires_admin(client, user_headers):
+    response = client.post("/api/admin/parse/step", headers=user_headers)
+    assert response.status_code == 403
 
 
 def test_admin_parse_releases_db_transaction_before_source_fetch(
@@ -286,16 +291,14 @@ def test_admin_parse_releases_db_transaction_before_source_fetch(
     try:
         response = client.post("/api/admin/parse", headers=admin_headers)
         assert response.status_code == 200, response.text
-        run_id = response.json()["run_id"]
-        deadline = time.time() + 5
-        status_payload = None
-        while time.time() < deadline:
-            status_payload = client.get("/api/admin/parse/status", headers=admin_headers).json()
-            if status_payload["run_id"] == run_id and not status_payload["running"]:
-                break
-            time.sleep(0.05)
-        else:
-            pytest.fail("background parse run did not finish in time")
+        status_payload = response.json()
+        steps = 0
+        while status_payload["running"]:
+            step_response = client.post("/api/admin/parse/step", headers=admin_headers)
+            assert step_response.status_code == 200, step_response.text
+            status_payload = step_response.json()
+            steps += 1
+            assert steps <= 100
 
         assert status_payload["status"] == "completed"
         assert states and not any(states)
@@ -305,7 +308,7 @@ def test_admin_parse_releases_db_transaction_before_source_fetch(
             db.commit()
 
 
-def test_background_parse_retries_source_after_lost_db_connection(
+def test_parse_step_retries_source_after_lost_db_connection(
     client, admin_headers, monkeypatch
 ):
     attempts = []
@@ -341,18 +344,14 @@ def test_background_parse_retries_source_after_lost_db_connection(
     try:
         response = client.post("/api/admin/parse", headers=admin_headers)
         assert response.status_code == 200, response.text
-        run_id = response.json()["run_id"]
-        deadline = time.time() + 5
-        status_payload = None
-        while time.time() < deadline:
-            status_payload = client.get(
-                "/api/admin/parse/status", headers=admin_headers
-            ).json()
-            if status_payload["run_id"] == run_id and not status_payload["running"]:
-                break
-            time.sleep(0.05)
-        else:
-            pytest.fail("background parse run did not finish in time")
+        status_payload = response.json()
+        steps = 0
+        while status_payload["running"]:
+            step_response = client.post("/api/admin/parse/step", headers=admin_headers)
+            assert step_response.status_code == 200, step_response.text
+            status_payload = step_response.json()
+            steps += 1
+            assert steps <= expected
 
         assert status_payload["status"] == "completed"
         assert status_payload["processed_sources"] == expected

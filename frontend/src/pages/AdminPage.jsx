@@ -118,31 +118,36 @@ export default function AdminPage() {
     if ((data.created || 0) > 0) announceNewsChange()
   }
 
-  // Poll the persisted run state so the button stays locked and progress is
-  // visible both during a run and after a page refresh.
+  // Advance the persisted run one source per request so progress survives
+  // serverless instance suspension between calls, and keep the button locked.
   useEffect(() => {
     if (!parseRun?.running) return undefined
     let cancelled = false
     let finished = false
-    const poll = async () => {
-      if (finished) return
+    let timer
+    const step = async () => {
+      if (cancelled || finished) return
       try {
-        const data = await api('/admin/parse/status')
+        const data = await api('/admin/parse/step', { method: 'POST' })
         if (cancelled) return
         setParseRun(data)
         if (!data.running) {
           finished = true
           reportParseFinished(data)
           await load()
+          return
         }
       } catch {
-        // Keep polling through a transient network error.
+        // Keep advancing through a transient network error.
+      }
+      if (!cancelled && !finished) {
+        timer = setTimeout(step, 500)
       }
     }
-    const timer = setInterval(poll, 1500)
+    step()
     return () => {
       cancelled = true
-      clearInterval(timer)
+      clearTimeout(timer)
     }
   }, [parseRun?.running, parseRun?.id])
 
@@ -251,7 +256,7 @@ export default function AdminPage() {
       if (run?.already_running) {
         notify('Парсинг уже выполняется — показываю прогресс')
       } else if (run?.running) {
-        notify('Парсинг запущен в фоне')
+        notify('Парсинг запущен')
       } else {
         reportParseFinished(run)
         await load()

@@ -101,6 +101,13 @@ def run_parsers(db: Session = Depends(get_db), _=Depends(require_admin)):
     return start_parse_run()
 
 
+@router.post("/parse/step")
+def step_parser_run(_=Depends(require_admin)):
+    from backend.services.parse_runs import step_parse_run
+
+    return step_parse_run()
+
+
 @router.get("/parse/status")
 def get_parse_run_status(db: Session = Depends(get_db), _=Depends(require_admin)):
     from backend.services.parse_runs import latest_parse_run

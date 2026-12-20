@@ -195,7 +195,7 @@ def revision_spec(container_id):
         "containerId": container_id,
         "resources": {"cores": "1", "memory": str(1024**3), "coreFraction": "100"},
         "concurrency": "8",
-        "executionTimeout": "30s",
+        "executionTimeout": "120s",
         "serviceAccountId": resource_id("YC_RUNTIME_SA_ID"),
         "connectivity": {"networkId": resource_id("YC_NETWORK_ID")},
         "scalingPolicy": {"zoneInstancesLimit": "2"},

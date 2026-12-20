@@ -115,7 +115,7 @@ class DeployCliTests(unittest.TestCase):
         "containerId": "container",
         "description": "git:abc;config:def",
         "resources": {"cores": "1", "memory": str(1024**3), "coreFraction": "100"},
-        "executionTimeout": "30s",
+        "executionTimeout": "120s",
         "concurrency": "8",
         "serviceAccountId": "runtime",
         "connectivity": {"networkId": "network"},

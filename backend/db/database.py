@@ -57,3 +57,8 @@ def _init_schema(conn: Connection) -> None:
             if name not in source_columns:
                 conn.exec_driver_sql(f"ALTER TABLE sources ADD COLUMN {name} {ddl}")
         migrate_news_dedup(conn)
+        parse_run_columns = {
+            column["name"] for column in inspect(conn).get_columns("parse_runs")
+        }
+        if "pending_source_ids" not in parse_run_columns:
+            conn.exec_driver_sql("ALTER TABLE parse_runs ADD COLUMN pending_source_ids JSON")

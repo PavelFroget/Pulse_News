@@ -383,6 +383,7 @@ class ParseRun(Base):
     deleted = Column(Integer, default=0, nullable=False)
     errors = Column(Integer, default=0, nullable=False)
     results = Column(JSON, nullable=True)
+    pending_source_ids = Column(JSON, nullable=True)
     error = Column(Text, nullable=True)
     started_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
     updated_at = Column(DateTime, default=datetime.utcnow, nullable=False)
