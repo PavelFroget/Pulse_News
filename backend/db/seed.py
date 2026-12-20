@@ -319,8 +319,10 @@ def _seed_catalog(db: Session) -> dict:
         if not db.query(Tag).filter(Tag.slug == slug).first():
             db.add(Tag(name=name, slug=slug, is_system=True))
 
-    for index, (source_type, url, name, frequency, quality, geo) in enumerate(SOURCES):
-        if not db.query(Source).filter(Source.url == url).first():
+    # Sources are seeded only into a brand-new catalogue. Re-adding missing rows
+    # on every startup resurrected sources that an admin had deliberately deleted.
+    if db.query(Source.id).first() is None:
+        for index, (source_type, url, name, frequency, quality, geo) in enumerate(SOURCES):
             db.add(
                 Source(
                     type=source_type,
@@ -607,8 +609,14 @@ def seed_plans(db: Session):
 
 def seed_database(db: Session) -> dict:
     seed_plans(db)
-    refs = _seed_catalog(db)
-    _seed_news(db, refs)
+    # Seed catalogues/demo news only into a fresh database. Existing installs may
+    # have deleted sources or news on purpose; startup seeding must not restore them.
+    already_initialized = any(
+        db.query(model.id).first() is not None for model in (Source, News, User)
+    )
+    if not already_initialized:
+        refs = _seed_catalog(db)
+        _seed_news(db, refs)
     db.commit()
     return {
         "roles": db.query(Role).count(),

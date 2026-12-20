@@ -365,3 +365,25 @@ class NewsFingerprint(Base):
 
     news_id = Column(Integer, ForeignKey("news.id", ondelete="CASCADE"), primary_key=True)
     vector = Column(JSON, nullable=False)
+
+
+class ParseRun(Base):
+    """Persisted state of a background catalog parsing run."""
+
+    __tablename__ = "parse_runs"
+
+    id = Column(Integer, primary_key=True)
+    status = Column(String(20), default="running", nullable=False, index=True)  # running | completed | failed
+    include_telegram = Column(Boolean, default=False, nullable=False)
+    total_sources = Column(Integer, default=0, nullable=False)
+    processed_sources = Column(Integer, default=0, nullable=False)
+    current_source = Column(String(255), nullable=True)
+    created = Column(Integer, default=0, nullable=False)
+    duplicates = Column(Integer, default=0, nullable=False)
+    deleted = Column(Integer, default=0, nullable=False)
+    errors = Column(Integer, default=0, nullable=False)
+    results = Column(JSON, nullable=True)
+    error = Column(Text, nullable=True)
+    started_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    finished_at = Column(DateTime, nullable=True)

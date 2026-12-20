@@ -203,3 +203,11 @@ def run_all_parsers(
 ):
     """Runs ingestion for all active sources, honoring the include_telegram parameter."""
     return runner.parse_all_active(db=db, include_telegram=include_telegram)
+
+
+@router.get("/run-status")
+def get_run_status(db: Session = Depends(get_db), _=Depends(_verify_parser_access)):
+    """Returns the status of the latest background parse run."""
+    from backend.services.parse_runs import latest_parse_run
+
+    return latest_parse_run(db)

@@ -42,8 +42,8 @@ DEFAULT_HEADERS = {
 # Known RSS feed endpoints for major news portals (Russian, US & International)
 KNOWN_FEEDS: Dict[str, str] = {
     # --- Российские федеральные СМИ ---
-    "rbc.ru": "https://rssexport.rbc.ru/rbcnews/news/30/full.rss",
-    "www.rbc.ru": "https://rssexport.rbc.ru/rbcnews/news/30/full.rss",
+    # rbc.ru is intentionally absent: rssexport.rbc.ru/full.rss hangs past the
+    # timeout, while the root page gives a fast HTML news listing.
     "habr.com": "https://habr.com/ru/rss/all/all/",
     "tass.ru": "https://tass.ru/rss/v2.xml",
     "kommersant.ru": "https://www.kommersant.ru/RSS/news.xml",
@@ -292,7 +292,7 @@ def _parse_date(value: Optional[str]) -> datetime:
     return datetime.utcnow()
 
 
-def _fetch(url: str, timeout: Optional[int] = None) -> Optional[httpx.Response]:
+def _fetch(url: str, timeout: Optional[float] = None) -> Optional[httpx.Response]:
     timeout_sec = timeout or settings.DEFAULT_PARSE_TIMEOUT
     try:
         with httpx.Client(
@@ -876,7 +876,7 @@ def enrich_draft_if_needed(draft: Dict) -> Dict:
         return draft
 
     try:
-        art_resp = _fetch(url, timeout=5)
+        art_resp = _fetch(url, timeout=settings.PARSER_ENRICH_TIMEOUT)
         if art_resp and art_resp.status_code == 200:
             art_soup = BeautifulSoup(art_resp.text, "html.parser")
             art_drafts = _parse_html_single_article(art_soup, url)

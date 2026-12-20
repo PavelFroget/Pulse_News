@@ -1,12 +1,21 @@
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from backend.app.schemas import DatabaseId, SourceCreate, SourceOut, SourceUpdate
 from backend.app.security import require_admin
 from backend.db.database import get_db
-from backend.db.models import News, Source
+from backend.db.models import (
+    Bookmark,
+    News,
+    NewsFingerprint,
+    Source,
+    TelegramPostEvent,
+    ViewHistory,
+    news_tags,
+)
 
 router = APIRouter(prefix="/sources", tags=["Источники данных"])
 
@@ -78,17 +87,31 @@ def delete_source(
     if not source:
         raise HTTPException(status_code=404, detail="Источник не найден")
 
-    news_items = db.query(News).filter(News.source_id == source_id).all()
-    if news_items:
+    # Collect ids first: bulk deletes avoid ORM cascade timing out on large feeds
+    # and cover every dependent table explicitly on both SQLite and PostgreSQL.
+    news_ids = [row[0] for row in db.query(News.id).filter(News.source_id == source_id).all()]
+    if news_ids:
         if not cascade:
             raise HTTPException(
                 status_code=409,
-                detail=f"Нельзя удалить источник: у него есть {len(news_items)} материалов. Включите каскадное удаление.",
+                detail=f"Нельзя удалить источник: у него есть {len(news_ids)} материалов. Включите каскадное удаление.",
             )
-        for item in news_items:
-            db.delete(item)
-        db.flush()
-
+        db.query(News).filter(News.canonical_news_id.in_(news_ids)).update(
+            {News.canonical_news_id: None}, synchronize_session=False
+        )
+        for offset in range(0, len(news_ids), 400):
+            chunk = news_ids[offset:offset + 400]
+            db.execute(delete(Bookmark).where(Bookmark.news_id.in_(chunk)))
+            db.execute(delete(ViewHistory).where(ViewHistory.news_id.in_(chunk)))
+            db.execute(delete(NewsFingerprint).where(NewsFingerprint.news_id.in_(chunk)))
+            db.execute(
+                delete(TelegramPostEvent).where(
+                    (TelegramPostEvent.news_id.in_(chunk)) | (TelegramPostEvent.source_id == source_id)
+                )
+            )
+            db.execute(news_tags.delete().where(news_tags.c.news_id.in_(chunk)))
+            db.execute(delete(News).where(News.id.in_(chunk)))
+    db.execute(delete(TelegramPostEvent).where(TelegramPostEvent.source_id == source_id))
     db.delete(source)
     db.commit()
 

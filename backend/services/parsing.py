@@ -23,7 +23,6 @@ from backend.app.config import settings
 from backend.db.database import SessionLocal, init_db
 from backend.db.models import Source
 from backend.db.session import DatabaseUnavailable
-from backend.parsers.base import get_parser_for_source
 from backend.parsers.runner import parse_source, telegram_access_method
 from backend.parsers.telegram_parser import extract_channel_handle
 
@@ -36,6 +35,7 @@ logger = logging.getLogger("pulsenews.services.parsing")
 DEFAULT_SOURCES_MD_PATH = (
     Path(__file__).resolve().parent.parent / "parsers" / "Источники_для_парсинга.md"
 )
+SUPPORTED_SOURCE_TYPES = {"web", "rss", "atom", "xml", "telegram"}
 
 
 def load_sources_from_markdown(file_path: Optional[Path | str] = None) -> List[Dict[str, Any]]:
@@ -76,7 +76,7 @@ def load_sources_from_markdown(file_path: Optional[Path | str] = None) -> List[D
                 except ValueError:
                     quality_raw = 0.85
 
-            if url_raw.startswith("http") or url_raw.startswith("@"):
+            if (url_raw.startswith("http") or url_raw.startswith("@")) and type_raw in SUPPORTED_SOURCE_TYPES:
                 sources.append({
                     "name": name_raw,
                     "url": url_raw,
@@ -148,12 +148,14 @@ def run_parsing(
     )
 
     try:
-        # 1. Optionally sync sources from markdown config if DB has fewer sources
-        if not dry_run and (sources_file or session.query(Source).count() < 10):
+        # 1. Bootstrap sources from markdown only for a completely empty install.
+        # Explicit `--sync-sources` remains available; automatic sync must never
+        # resurrect sources that an admin deleted from the database.
+        if not dry_run and source_id is None and session.query(Source.id).first() is None:
             sync_markdown_sources_to_db(session, sources_file)
 
-        # 2. Select sources to process
-        query = session.query(Source).filter(Source.status == "active")
+        # 2. Select sources to process (keep legacy `error` rows retryable)
+        query = session.query(Source).filter(Source.status.in_(("active", "error")))
         if source_id:
             query = query.filter(Source.id == source_id)
         elif not allow_telegram:
@@ -187,10 +189,11 @@ def run_parsing(
 
             try:
                 # The same ingestion path handles scheduler, CLI and manual API runs.
+                # parse_source uses the unified web parser (RSS autodiscovery + known feeds),
+                # unlike the old HTMLParser-only path which failed on JS-heavy portals.
                 result = parse_source(
                     session, source, allow_telegram=allow_telegram, dry_run=dry_run,
                     limit=limit_per_source,
-                    web_parser=get_parser_for_source(source.type, source.url) if source.type != "telegram" else None,
                 )
                 source_res.update({key: value for key, value in result.items() if key != "items"})
                 if not dry_run:
@@ -214,11 +217,9 @@ def run_parsing(
                 session.rollback()
                 raise
             except Exception as exc:
-                # Error isolation: log error and continue with next source
+                # Error isolation: log error and continue with next source.
+                # A transient network failure must not remove the source from future runs.
                 session.rollback()
-                if not dry_run:
-                    source.status = "error"
-                    session.commit()
                 total_errors += 1
                 source_res["error"] = str(exc)
                 logger.error(

@@ -82,6 +82,10 @@ class Settings(DatabaseSettings, DedupSettings):
     # --- Crawler ---
     DEFAULT_PARSE_TIMEOUT: int = 10
     MAX_TEXT_LENGTH: int = 20000
+    PARSER_MAX_ITEMS_PER_SOURCE: int = Field(default=15, ge=1, le=200)
+    PARSER_ENRICH_LIMIT: int = Field(default=2, ge=0, le=50)
+    PARSER_ENRICH_TIMEOUT: float = Field(default=3.0, gt=0, le=30)
+    PARSE_RUN_STALE_SECONDS: int = Field(default=180, ge=30)
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True)
 

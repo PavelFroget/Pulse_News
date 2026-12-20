@@ -25,6 +25,7 @@ export default function AdminPage() {
   const [users, setUsers] = useState([])
   const [health, setHealth] = useState([])
   const [tags, setTags] = useState([])
+  const [parseRun, setParseRun] = useState(null)
 
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
@@ -51,18 +52,20 @@ export default function AdminPage() {
     setLoading(true)
     setError('')
     try {
-      const [statsData, sourcesData, usersData, healthData, tagsData] = await Promise.all([
+      const [statsData, sourcesData, usersData, healthData, tagsData, parseData] = await Promise.all([
         api('/admin/stats'),
         api('/sources'),
         api('/admin/users'),
         api('/admin/sources/health'),
         api('/tags'),
+        api('/admin/parse/status').catch(() => null),
       ])
       setStats(statsData)
       setSources(sourcesData)
       setUsers(usersData)
       setHealth(healthData)
       setTags(tagsData)
+      if (parseData) setParseRun(parseData)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -79,6 +82,45 @@ export default function AdminPage() {
     setError('')
     setTimeout(() => setMessage(''), 4000)
   }
+
+  const reportParseFinished = (data) => {
+    if (!data) return
+    if (data.status === 'failed') {
+      setError(data.error || 'Парсинг завершён с ошибкой')
+      return
+    }
+    const summary = `Парсинг завершён: обработано ${data.processed_sources || 0} из ${data.total_sources || 0}, новых материалов ${data.created || 0}, ошибок ${data.errors || 0}`
+    notify(data.message ? `${data.message}. ${summary}` : summary)
+    if ((data.created || 0) > 0) announceNewsChange()
+  }
+
+  // Poll the persisted run state so the button stays locked and progress is
+  // visible both during a run and after a page refresh.
+  useEffect(() => {
+    if (!parseRun?.running) return undefined
+    let cancelled = false
+    let finished = false
+    const poll = async () => {
+      if (finished) return
+      try {
+        const data = await api('/admin/parse/status')
+        if (cancelled) return
+        setParseRun(data)
+        if (!data.running) {
+          finished = true
+          reportParseFinished(data)
+          await load()
+        }
+      } catch {
+        // Keep polling through a transient network error.
+      }
+    }
+    const timer = setInterval(poll, 1500)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [parseRun?.running, parseRun?.id])
 
   // Tags CRUD
   const addTag = async (e) => {
@@ -157,10 +199,14 @@ export default function AdminPage() {
   }
 
   const parseSource = async (source) => {
+    if (busy === `parse-${source.id}`) return
     setBusy(`parse-${source.id}`)
+    setError('')
     try {
       const result = await api(`/sources/${source.id}/parse`, { method: 'POST' })
-      notify(result.error ? `Ошибка: ${result.error}` : `${source.name}: получено ${result.fetched}, новых ${result.created}`)
+      if (result.error) notify(`Ошибка «${source.name}»: ${result.error}`)
+      else if (result.skipped) notify(`${source.name}: ${result.reason || 'пропущен'}`)
+      else notify(`${source.name}: получено ${result.fetched}, новых ${result.created}`)
       if (result.created > 0) announceNewsChange()
       await load()
     } catch (err) {
@@ -171,12 +217,21 @@ export default function AdminPage() {
   }
 
   const parseAll = async () => {
+    if (busy === 'parse-all' || parseRun?.running) return
     setBusy('parse-all')
+    setError('')
     try {
       const result = await api('/admin/parse', { method: 'POST' })
-      notify(`Обработано источников: ${result.sources_processed}, новых материалов: ${result.created}`)
-      if (result.created > 0) announceNewsChange()
-      await load()
+      const run = result?.run || result
+      setParseRun(run)
+      if (run?.already_running) {
+        notify('Парсинг уже выполняется — показываю прогресс')
+      } else if (run?.running) {
+        notify('Парсинг запущен в фоне')
+      } else {
+        reportParseFinished(run)
+        await load()
+      }
     } catch (err) {
       setError(err.message)
     } finally {
@@ -185,15 +240,26 @@ export default function AdminPage() {
   }
 
   const removeSource = async (source) => {
+    if (busy === `delete-${source.id}`) return
     if (!window.confirm(`Удалить источник «${source.name}»? Все связанные с ним материалы также будут удалены.`)) return
     setBusy(`delete-${source.id}`)
+    setError('')
     try {
       await api(`/sources/${source.id}?cascade=true`, { method: 'DELETE' })
+      setSources((prev) => prev.filter((item) => item.id !== source.id))
+      setHealth((prev) => prev.filter((item) => item.id !== source.id))
       notify(`Источник «${source.name}» и его материалы успешно удалены`)
       announceNewsChange()
       await load()
     } catch (err) {
-      setError(err.message)
+      if (err.status === 404) {
+        setSources((prev) => prev.filter((item) => item.id !== source.id))
+        setHealth((prev) => prev.filter((item) => item.id !== source.id))
+        notify(`Источник «${source.name}» уже удалён`)
+        await load()
+      } else {
+        setError(err.message)
+      }
     } finally {
       setBusy('')
     }
@@ -223,6 +289,11 @@ export default function AdminPage() {
         { label: 'Закладок', value: stats.bookmarks_total, hint: 'сохранено' },
       ]
     : []
+  const parseRunning = Boolean(parseRun?.running)
+  const parseStarting = busy === 'parse-all'
+  const parseProgress = parseRun?.total_sources
+    ? Math.min(100, Math.round(((parseRun.processed_sources || 0) / parseRun.total_sources) * 100))
+    : 0
 
   return (
     <div className="container-page admin-page py-8">
@@ -231,9 +302,17 @@ export default function AdminPage() {
         title="Панель управления"
         description=""
         actions={
-          <button type="button" onClick={parseAll} disabled={busy === 'parse-all'} className="btn-primary">
-            <Refresh className={`h-4 w-4 ${busy === 'parse-all' ? 'animate-spin' : ''}`} />
-            {busy === 'parse-all' ? 'Запускаем…' : 'Запустить парсинг'}
+          <button
+            type="button"
+            onClick={parseAll}
+            disabled={parseRunning || parseStarting}
+            className={`btn-primary ${parseRunning || parseStarting ? 'opacity-80' : ''}`}
+            title={parseRunning ? 'Парсинг выполняется, дождитесь завершения' : 'Запустить парсинг всех активных источников'}
+          >
+            <Refresh className={`h-4 w-4 ${parseRunning || parseStarting ? 'animate-spin' : ''}`} />
+            {parseRunning
+              ? `Парсинг… ${parseRun.processed_sources || 0}/${parseRun.total_sources || 0}`
+              : parseStarting ? 'Запускаем…' : 'Запустить парсинг'}
           </button>
         }
       />
@@ -246,6 +325,32 @@ export default function AdminPage() {
       {error && (
         <div className="mt-4 border border-danger/60 bg-rose-50 px-4 py-3 font-mono text-base text-danger">
           <span className="font-bold">ERR://</span> {error}
+        </div>
+      )}
+      {parseRunning && (
+        <div className="mt-4 border border-acid/50 bg-brand-50 px-4 py-3 font-mono text-base text-slate-600">
+          <div className="flex flex-wrap items-center gap-2">
+            <Refresh className="h-4 w-4 animate-spin text-acid" />
+            <span className="font-bold text-acid">PARSE://</span>
+            <span>
+              Идёт парсинг: {parseRun.processed_sources || 0}/{parseRun.total_sources || 0} источников
+              {parseRun.current_source ? ` · сейчас: ${parseRun.current_source}` : ''}
+            </span>
+          </div>
+          <div className="mt-2 h-1.5 w-full overflow-hidden bg-white/70">
+            <div className="h-full bg-acid transition-all" style={{ width: `${parseProgress}%` }} />
+          </div>
+          <div className="mt-1 text-sm text-dim">
+            новых материалов: {parseRun.created || 0} · дублей: {parseRun.duplicates || 0} · ошибок: {parseRun.errors || 0}
+          </div>
+        </div>
+      )}
+      {!parseRunning && parseRun?.id && (
+        <div className="mt-4 border border-line2 bg-panel px-4 py-2.5 font-mono text-sm text-fog">
+          Последний парсинг: {parseRun.status === 'failed' ? 'ошибка' : 'завершён'}
+          {parseRun.started_at ? ` ${formatDate(parseRun.started_at)}` : ''} · источников{' '}
+          {parseRun.processed_sources || 0}/{parseRun.total_sources || 0} · новых {parseRun.created || 0} · ошибок{' '}
+          {parseRun.errors || 0}
         </div>
       )}
 
@@ -402,7 +507,7 @@ export default function AdminPage() {
                               type="button"
                               onClick={() => parseSource(source)}
                               disabled={busy === `parse-${source.id}`}
-                              className="border border-line2 p-2 text-dim transition hover:border-acid hover:text-acid"
+                              className="border border-line2 p-2 text-dim transition hover:border-acid hover:text-acid disabled:opacity-50"
                               title="Запустить парсинг"
                             >
                               <Refresh className={`h-4 w-4 ${busy === `parse-${source.id}` ? 'animate-spin' : ''}`} />
@@ -410,7 +515,8 @@ export default function AdminPage() {
                             <button
                               type="button"
                               onClick={() => toggleSource(source)}
-                              className="border border-line2 p-2 text-dim transition hover:border-acid hover:text-acid"
+                              disabled={busy === `source-${source.id}`}
+                              className="border border-line2 p-2 text-dim transition hover:border-acid hover:text-acid disabled:opacity-50"
                               title={source.status === 'active' ? 'Пауза' : 'Активировать'}
                             >
                               {source.status === 'active' ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
@@ -418,10 +524,11 @@ export default function AdminPage() {
                             <button
                               type="button"
                               onClick={() => removeSource(source)}
-                              className="border border-line2 p-2 text-dim transition hover:border-danger hover:text-danger"
-                              title="Удалить"
+                              disabled={busy === `delete-${source.id}`}
+                              className="border border-line2 p-2 text-dim transition hover:border-danger hover:text-danger disabled:opacity-50"
+                              title={busy === `delete-${source.id}` ? 'Удаляем…' : 'Удалить'}
                             >
-                              <Trash className="h-4 w-4" />
+                              <Trash className={`h-4 w-4 ${busy === `delete-${source.id}` ? 'animate-pulse' : ''}`} />
                             </button>
                           </div>
                         </td>

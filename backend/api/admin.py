@@ -96,9 +96,16 @@ def update_user(
 
 @router.post("/parse")
 def run_parsers(db: Session = Depends(get_db), _=Depends(require_admin)):
-    from backend.parsers.runner import parse_all_active
+    from backend.services.parse_runs import start_parse_run
 
-    return parse_all_active(db)
+    return start_parse_run()
+
+
+@router.get("/parse/status")
+def get_parse_run_status(db: Session = Depends(get_db), _=Depends(require_admin)):
+    from backend.services.parse_runs import latest_parse_run
+
+    return latest_parse_run(db)
 
 
 @router.get("/sources/health")

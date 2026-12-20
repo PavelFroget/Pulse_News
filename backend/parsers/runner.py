@@ -422,6 +422,11 @@ def parse_source(
 ) -> Dict[str, Any]:
     """Parses a single registered source."""
     deleted_ids: list[int] = []
+    # Bulk runs must stay fast enough for serverless HTTP limits: cap web items
+    # per source while Telegram keeps its own explicit limit/backfill logic.
+    effective_limit = limit
+    if effective_limit is None and source.type != "telegram":
+        effective_limit = settings.PARSER_MAX_ITEMS_PER_SOURCE
     if source.type == "telegram" and source.retry_after_at and source.retry_after_at > datetime.utcnow():
         remaining = int((source.retry_after_at - datetime.utcnow()).total_seconds()) + 1
         logger.info("Skipping telegram source %s until FloodWait backoff ends (retry_after=%ds)", source.id, remaining)
@@ -446,7 +451,7 @@ def parse_source(
             }
         drafts, meta, deleted_ids = _telegram_source(db, source, limit, persist=not dry_run)
     elif web_parser is not None:
-        drafts, meta = web_parser.parse(source.url, source_id=source.id, limit=limit), {}
+        drafts, meta = web_parser.parse(source.url, source_id=source.id, limit=effective_limit), {}
     else:
         drafts, meta = parse_web_source_detailed(source.url, source.type)
     if meta.get("error"):
@@ -481,23 +486,25 @@ def parse_source(
                     "error": meta["error"], "auth_error": True, "auth_error_count": count,
                     "suspended": count >= TELEGRAM_AUTH_ERROR_LIMIT,
                     "fetched": 0, "created": 0, "duplicates": 0, "items": []}
-        # Leave a Telegram source eligible for the next poll after a temporary API failure.
-        if not dry_run and source.type != "telegram":
-            source.status = "error"
-            db.flush()
+        # Keep web sources eligible for the next poll after a transient fetch error
+        # (timeout, 5xx, temporary block) instead of silently excluding them forever.
         return {"source_id": source.id, "source": source.name, "type": source.type,
                 "error": meta["error"], "fetched": 0, "created": 0, "duplicates": 0, "items": []}
-    if limit and limit > 0:
-        drafts = drafts[:limit]
+    if effective_limit and effective_limit > 0:
+        drafts = drafts[:effective_limit]
 
     deleted = len(deleted_ids) if dry_run else _mark_deleted(db, source, deleted_ids)
     created = 0
     duplicates = 0
     saved_items = []
     seen: set[str | None] = set()
+    enrich_limit = settings.PARSER_ENRICH_LIMIT if source.type != "telegram" else 0
 
-    for draft in drafts:
-        result = _process_draft(db, source, draft, persist=not dry_run, enrich=not dry_run)
+    for index, draft in enumerate(drafts):
+        # Full-page enrichment does extra HTTP requests; only spend that budget on
+        # the first few items so one slow site cannot block the whole run.
+        allow_enrich = not dry_run and source.type != "telegram" and index < enrich_limit
+        result = _process_draft(db, source, draft, persist=not dry_run, enrich=allow_enrich)
         if result is None:
             continue
         if result.duplicate:
@@ -556,8 +563,7 @@ def _parse_isolated(session, source, allow_telegram, **options):
     except (DatabaseUnavailable, SQLAlchemyError):
         raise
     except Exception as exc:
-        if not options.get("dry_run"):
-            source.status = "error"
+        # Transient exceptions should not mark a source as permanently broken.
         return {"source_id": source.id, "source": source.name, "error": str(exc)}
 
 
@@ -585,7 +591,7 @@ def parse_all_active(db: Optional[Session] = None, include_telegram: Optional[bo
     owns_session = db is None
     session = db or SessionLocal()
     try:
-        query = session.query(Source).filter(Source.status == "active")
+        query = session.query(Source).filter(Source.status.in_(("active", "error")))
         if not should_include_telegram:
             query = query.filter(Source.type != "telegram")
 
@@ -595,7 +601,7 @@ def parse_all_active(db: Optional[Session] = None, include_telegram: Optional[bo
 
         if not should_include_telegram:
             skipped_tg = session.query(Source).filter(
-                Source.status == "active", Source.type == "telegram"
+                Source.status.in_(("active", "error")), Source.type == "telegram"
             ).count()
             skipped_count = skipped_tg
 
@@ -622,7 +628,7 @@ def parse_all_telegram(db: Optional[Session] = None, *, dry_run: bool = False, l
     session = db or SessionLocal()
     try:
         sources = session.query(Source).filter(
-            Source.status == "active", Source.type == "telegram"
+            Source.status.in_(("active", "error")), Source.type == "telegram"
         ).all()
         results = []
         for source in sources:
